@@ -1,0 +1,13 @@
+# OS & Editor artifacts
+.DS_Store
+*.swp
+*.swo
+*~
+
+# Compiled class/jar test artifacts
+*.class
+*.jar
+*.apk
+*.idsig
+out/
+build/

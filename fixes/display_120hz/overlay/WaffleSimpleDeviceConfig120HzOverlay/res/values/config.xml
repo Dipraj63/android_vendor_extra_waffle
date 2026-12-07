@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 Custom Waffle Fixes
+     SPDX-License-Identifier: Apache-2.0
+
+     Applied by SimpleDeviceConfig at LOCKED_BOOT_COMPLETED (`makeDefault = true`)
+     so GMS / phenotype sync cannot reset `display_manager/peak_refresh_rate_default`
+     below 120.0.
+-->
+<resources>
+    <string-array name="configs_device" translatable="false">
+        <item>display_manager/peak_refresh_rate_default=120.0</item>
+    </string-array>
+</resources>

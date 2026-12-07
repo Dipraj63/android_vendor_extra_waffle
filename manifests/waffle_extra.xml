@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+     Drop this file into `<rom-root>/.repo/local_manifests/waffle_extra.xml`
+     and replace `YOUR_GITHUB_USERNAME` with your GitHub username.
+
+     Every `repo sync` will keep all upstream LineageOS & OnePlus repositories
+     100% untouched while syncing your standalone fixes into `vendor/extra`.
+-->
+<manifest>
+  <project name="YOUR_GITHUB_USERNAME/android_vendor_extra_waffle"
+           path="vendor/extra"
+           remote="github"
+           revision="lineage-24.0" />
+</manifest>

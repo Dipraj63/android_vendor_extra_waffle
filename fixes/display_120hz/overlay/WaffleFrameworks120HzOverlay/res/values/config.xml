@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 Custom Waffle Fixes
+     SPDX-License-Identifier: Apache-2.0
+
+     Overrides OPlusFrameworksResCommon (priority 300, config_defaultRefreshRate=0)
+     and OPlusFrameworksResTarget (priority 350) so DisplayModeDirector boots
+     directly with mDefaultRefreshRate=120 and mDefaultPeakRefreshRate=120.
+-->
+<resources>
+    <!-- Default minimum/base refresh rate in DisplayModeDirector -->
+    <integer name="config_defaultRefreshRate">120</integer>
+
+    <!-- Default peak refresh rate in DisplayModeDirector -->
+    <integer name="config_defaultPeakRefreshRate">120</integer>
+</resources>

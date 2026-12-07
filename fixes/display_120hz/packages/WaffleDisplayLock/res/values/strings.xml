@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 Custom Waffle Fixes
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="app_name" translatable="false">Waffle 120Hz Display Lock</string>
+    <string name="qs_tile_label" translatable="false">120Hz Lock</string>
+    <string name="qs_tile_subtitle_locked" translatable="false">Locked · 120 Hz</string>
+    <string name="qs_tile_subtitle_dynamic" translatable="false">Dynamic · 60–120 Hz</string>
+</resources>
