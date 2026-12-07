@@ -183,7 +183,8 @@ ensure_gh_repo() {
     local desc="$2"
     if ! gh repo view "${GH_USER}/${repo_name}" >/dev/null 2>&1; then
         echo "  -> Creating standalone GitHub repo: ${GH_USER}/${repo_name} (${VISIBILITY#--})"
-        gh repo create "${GH_USER}/${repo_name}" "${VISIBILITY}" --description "${desc}" >/dev/null
+        retry_cmd gh repo create "${GH_USER}/${repo_name}" "${VISIBILITY}" --description "${desc}" >/dev/null
+        sleep 2
     fi
 }
 
