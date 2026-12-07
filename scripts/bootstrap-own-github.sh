@@ -271,6 +271,7 @@ mirror_standalone_repo() {
         if ! git -C "${stage}" check-attr filter -- "${rel}" | grep -q "filter: lfs"; then
             echo "    Auto-tracking >95 MiB file via Git LFS: ${rel}"
             git -C "${stage}" lfs track "${rel}" >/dev/null
+            git -C "${stage}" rm --cached --quiet -- "${rel}" || true
             tracked_new_lfs="1"
         fi
     done < <(find "${stage}" -not -path "${stage}/.git*" -type f -size +95M -print0)
