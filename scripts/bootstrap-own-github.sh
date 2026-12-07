@@ -85,24 +85,51 @@ echo " Waffle 'My ROM, My Rules' -- Sovereign GitHub Setup"
 echo "===================================================================="
 
 # ---------------------------------------------------------------------------
-# 1. Verify required tools (`git`, `git-lfs`, `python3`, `gh`) & GitHub auth
+# 1. Rootless auto-setup for `gh` & `git-lfs` (works on ServerHive without sudo!)
 # ---------------------------------------------------------------------------
+mkdir -p "${HOME}/.local/bin"
+export PATH="${HOME}/.local/bin:${PATH}"
+if [ -f "${HOME}/.bashrc" ] && ! grep -q '\.local/bin' "${HOME}/.bashrc"; then
+    echo 'export PATH="$HOME/.local/bin:$PATH"' >> "${HOME}/.bashrc"
+fi
+
+if ! command -v gh >/dev/null 2>&1; then
+    echo "[setup] Installing GitHub CLI (gh) locally into ~/.local/bin (no sudo required)..."
+    GH_TMP="$(mktemp -d)"
+    GH_URL="$(python3 -c 'import urllib.request,json; r=json.loads(urllib.request.urlopen(urllib.request.Request("https://api.github.com/repos/cli/cli/releases/latest",headers={"User-Agent":"curl/8.0"}),timeout=20).read().decode()); print([a["browser_download_url"] for a in r["assets"] if a["name"].endswith("_linux_amd64.tar.gz")][0])')"
+    curl -fsSL "${GH_URL}" -o "${GH_TMP}/gh.tar.gz"
+    tar -xzf "${GH_TMP}/gh.tar.gz" -C "${GH_TMP}"
+    cp -f "${GH_TMP}"/gh_*_linux_amd64/bin/gh "${HOME}/.local/bin/gh"
+    chmod +x "${HOME}/.local/bin/gh"
+    rm -rf "${GH_TMP}"
+fi
+
+if ! command -v git-lfs >/dev/null 2>&1; then
+    echo "[setup] Installing Git LFS locally into ~/.local/bin (no sudo required)..."
+    LFS_TMP="$(mktemp -d)"
+    curl -fsSL "https://github.com/git-lfs/git-lfs/releases/download/v3.5.1/git-lfs-linux-amd64-v3.5.1.tar.gz" -o "${LFS_TMP}/lfs.tar.gz"
+    tar -xzf "${LFS_TMP}/lfs.tar.gz" -C "${LFS_TMP}"
+    cp -f "${LFS_TMP}"/git-lfs-3.5.1/git-lfs "${HOME}/.local/bin/git-lfs"
+    chmod +x "${HOME}/.local/bin/git-lfs"
+    rm -rf "${LFS_TMP}"
+fi
+
 for cmd in git git-lfs python3 gh; do
     if ! command -v "${cmd}" >/dev/null 2>&1; then
         echo "ERROR: Required command '${cmd}' is not installed." >&2
-        if [ "${cmd}" = "gh" ]; then
-            echo "       Install GitHub CLI on Ubuntu with: sudo apt install -y gh && gh auth login" >&2
-        elif [ "${cmd}" = "git-lfs" ]; then
-            echo "       Install Git LFS on Ubuntu with: sudo apt install -y git-lfs && git lfs install" >&2
-        fi
         exit 1
     fi
 done
 
 if ! gh auth status >/dev/null 2>&1; then
-    echo "ERROR: GitHub CLI ('gh') is not logged in yet." >&2
-    echo "       Run this once first:  gh auth login" >&2
-    exit 1
+    if [ -t 0 ]; then
+        echo "[setup] Launching GitHub login (choose HTTPS -> Yes -> Login with a web browser)..."
+        gh auth login --hostname github.com --git-protocol https
+    else
+        echo "ERROR: GitHub CLI ('gh') is not logged in yet." >&2
+        echo "       Run this once first:  gh auth login --hostname github.com --git-protocol https" >&2
+        exit 1
+    fi
 fi
 
 DETECTED_USER="$(gh api user --jq .login)"
