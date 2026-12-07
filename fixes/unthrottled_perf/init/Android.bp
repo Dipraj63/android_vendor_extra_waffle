@@ -1,0 +1,24 @@
+//
+// SPDX-FileCopyrightText: 2026 Custom Waffle Fixes
+// SPDX-License-Identifier: Apache-2.0
+//
+
+sh_binary {
+    name: "init.waffle.unthrottled.sh",
+    src: "init.waffle.unthrottled.sh",
+    vendor: true,
+}
+
+prebuilt_etc {
+    name: "zzz_waffle_unthrottled.rc",
+    src: "zzz_waffle_unthrottled.rc",
+    sub_dir: "init",
+    vendor: true,
+}
+
+prebuilt_etc {
+    name: "waffle_unthrottled_system.rc",
+    src: "waffle_unthrottled_system.rc",
+    sub_dir: "init",
+    system_ext_specific: true,
+}

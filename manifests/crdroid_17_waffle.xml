@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 Custom Waffle Fixes
+     SPDX-License-Identifier: Apache-2.0
+
+     Complete, pre-verified `.repo/local_manifests/waffle.xml` for building
+     crDroid 17.0 ("My ROM, My Rules") for OnePlus 12 (`waffle`).
+
+     Copy to `<crdroid-root>/.repo/local_manifests/waffle.xml` BEFORE running
+     `repo sync` so every device tree, kernel, hardware interface, Dolby/IR repo,
+     and TheMuppets proprietary vendor tree is synced cleanly on Attempt #1
+     without relying on GitHub Search API rate limits during `breakfast waffle`.
+-->
+<manifest>
+
+    <!-- OnePlus 12 (waffle) & SM8650 Common Device Trees -->
+    <project path="device/oneplus/waffle"
+             name="crdroidandroid/android_device_oneplus_waffle"
+             remote="crdroid"
+             revision="17.0" />
+
+    <project path="device/oneplus/sm8650-common"
+             name="crdroidandroid/android_device_oneplus_sm8650-common"
+             remote="crdroid"
+             revision="17.0" />
+
+    <!-- OnePlus SM8650 Kernel, Devicetrees & Out-of-Tree Modules -->
+    <project path="kernel/oneplus/sm8650"
+             name="crdroidandroid/android_kernel_oneplus_sm8650"
+             remote="crdroid"
+             revision="17.0" />
+
+    <project path="kernel/oneplus/sm8650-devicetrees"
+             name="crdroidandroid/android_kernel_oneplus_sm8650-devicetrees"
+             remote="crdroid"
+             revision="17.0" />
+
+    <project path="kernel/oneplus/sm8650-modules"
+             name="crdroidandroid/android_kernel_oneplus_sm8650-modules"
+             remote="crdroid"
+             revision="17.0" />
+
+    <!-- OPlus Hardware HALs, Pixelworks Iris7 Interfaces, Dolby & IR -->
+    <project path="hardware/oplus"
+             name="crdroidandroid/android_hardware_oplus"
+             remote="crdroid"
+             revision="17.0" />
+
+    <project path="hardware/pixelworks/interfaces"
+             name="LineageOS/android_hardware_pixelworks_interfaces"
+             remote="crdroid"
+             revision="lineage-24.0" />
+
+    <project path="packages/apps/LunarisDolby"
+             name="crdroidandroid/android_packages_apps_LunarisDolby"
+             remote="crdroid"
+             revision="17.0" />
+
+    <project path="vendor/oneplus/dolby"
+             name="crdroidandroid/proprietary_vendor_oneplus_dolby"
+             remote="crdroid-gitlab"
+             revision="17.0" />
+
+    <project path="vendor/oneplus/ir"
+             name="crdroidandroid/proprietary_vendor_oneplus_ir"
+             remote="crdroid-gitlab"
+             revision="17.0" />
+
+    <!-- Proprietary Vendor Blobs (TheMuppets, requires git-lfs) -->
+    <project path="vendor/oneplus/waffle"
+             name="TheMuppets/proprietary_vendor_oneplus_waffle"
+             remote="crdroid"
+             revision="lineage-24.0"
+             clone-depth="1" />
+
+    <project path="vendor/oneplus/sm8650-common"
+             name="TheMuppets/proprietary_vendor_oneplus_sm8650-common"
+             remote="crdroid"
+             revision="lineage-24.0"
+             clone-depth="1" />
+
+    <!-- Optional: Uncomment and replace <YOUR_GITHUB_USER> if you push
+         android_vendor_extra_waffle to your own GitHub repo instead of
+         unzipping/cloning it directly into `vendor/extra`:
+    <project path="vendor/extra"
+             name="<YOUR_GITHUB_USER>/android_vendor_extra_waffle"
+             remote="crdroid"
+             revision="17.0" />
+    -->
+
+</manifest>

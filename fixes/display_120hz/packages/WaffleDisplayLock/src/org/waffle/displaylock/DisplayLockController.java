@@ -19,14 +19,22 @@ import android.view.Display;
 import android.view.DisplayAddress;
 import android.view.SurfaceControl;
 
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
+
 /**
  * Enforces all runtime layers of the OnePlus 12 (`waffle`) 120Hz lock natively as `AID_SYSTEM`:
  *
- * 1. `DeviceConfig` (`display_manager/peak_refresh_rate_default = 120.0`, `makeDefault = true`)
- * 2. `Settings.System` (`min_refresh_rate = 120.0`, `peak_refresh_rate = 120.0`)
- * 3. `Settings.Secure` (`match_content_frame_rate = 0` = `SWITCHING_TYPE_NONE`, plus first-boot
+ * 1. Kernel OPlus DDIC LTPO override (`vendor_sysfs_graphics`):
+ *    - `/sys/kernel/oplus_display/adfr_config = "0x0"` (disables OPLUS_ADFR LTPO state machine)
+ *    - `/sys/kernel/oplus_display/min_fps = "120"` (locks panel floor to 120Hz)
+ * 2. `DeviceConfig` (`display_manager/peak_refresh_rate_default = 120.0`, `makeDefault = true`)
+ * 3. `Settings.System` (`min_refresh_rate = 120.0`, `peak_refresh_rate = 120.0`)
+ * 4. `Settings.Secure` (`match_content_frame_rate = 0` = `SWITCHING_TYPE_NONE`, plus first-boot
  *    `memc_mode = 1` so Pixelworks Iris7 hardware MEMC defaults to 120fps instead of 60fps)
- * 4. `SurfaceFlinger` Binder transaction `1035` (`setActiveModeFromBackdoor`), locking
+ * 5. `SurfaceFlinger` Binder transaction `1035` (`setActiveModeFromBackdoor`), locking
  *    `mDebugDisplayModeSetByBackdoor = true` on `sdc_120` (`SA-120Hz + Fixed-TE`, `hskew=0`):
  *    - HWC `DisplayModeId` `2` (`wqhd_sdc_120`, 1440x3168 @ 120Hz)
  *    - HWC `DisplayModeId` `6` (`fhd_sdc_120`, 1080x2376 @ 120Hz)
@@ -45,6 +53,13 @@ public final class DisplayLockController {
 
     private static final String DEVICE_CONFIG_NAMESPACE_DISPLAY = "display_manager";
     private static final String DEVICE_CONFIG_PEAK_DEFAULT = "peak_refresh_rate_default";
+
+    private static final String OPLUS_ADFR_NODE = "/sys/kernel/oplus_display/adfr_config";
+    private static final String OPLUS_MIN_FPS_NODE = "/sys/kernel/oplus_display/min_fps";
+    private static final String ADFR_DISABLED_FIXED_TE = "0x0";
+    private static final String ADFR_DYNAMIC_LTPO = "0x109f";
+    private static final String MIN_FPS_LOCKED_120 = "120";
+    private static final String MIN_FPS_DYNAMIC_1 = "1";
 
     private static final String SURFACE_FLINGER_SERVICE = "SurfaceFlinger";
     private static final String SURFACE_COMPOSER_TOKEN = "android.ui.ISurfaceComposer";
@@ -91,7 +106,7 @@ public final class DisplayLockController {
     }
 
     /**
-     * Applies all settings, DeviceConfig defaults, and SurfaceFlinger `sdc_120` lock
+     * Applies all kernel LTPO, Settings, DeviceConfig, and SurfaceFlinger `sdc_120` locks
      * when enabled (the default out-of-the-box state).
      */
     public synchronized void applyLockIfEnabled(Context context, boolean forceBackdoor) {
@@ -117,7 +132,11 @@ public final class DisplayLockController {
     private void applyLock(Context context, boolean forceBackdoor) {
         final ContentResolver cr = context.getContentResolver();
 
-        // 1. DeviceConfig default peak refresh rate = 120.0 (protects against GMS sync resets)
+        // 1. Kernel OPlus DDIC LTPO lock -> Fixed-TE SA-120Hz (`adfr_config=0x0`, `min_fps=120`)
+        writeSysfsLine(OPLUS_ADFR_NODE, ADFR_DISABLED_FIXED_TE);
+        writeSysfsLine(OPLUS_MIN_FPS_NODE, MIN_FPS_LOCKED_120);
+
+        // 2. DeviceConfig default peak refresh rate = 120.0 (protects against GMS sync resets)
         try {
             final String currentProp = DeviceConfig.getProperty(
                     DEVICE_CONFIG_NAMESPACE_DISPLAY, DEVICE_CONFIG_PEAK_DEFAULT);
@@ -132,7 +151,7 @@ public final class DisplayLockController {
             Log.w(TAG, "Unable to set DeviceConfig peak_refresh_rate_default", e);
         }
 
-        // 2. Settings.System min_refresh_rate = 120.0 & peak_refresh_rate = 120.0
+        // 3. Settings.System min_refresh_rate = 120.0 & peak_refresh_rate = 120.0
         final float minRate = Settings.System.getFloat(cr, SYSTEM_MIN_REFRESH_RATE, 0.0f);
         if (Math.abs(minRate - REFRESH_RATE_120) > FLOAT_EPSILON) {
             Settings.System.putFloat(cr, SYSTEM_MIN_REFRESH_RATE, REFRESH_RATE_120);
@@ -143,13 +162,13 @@ public final class DisplayLockController {
             Settings.System.putFloat(cr, SYSTEM_PEAK_REFRESH_RATE, REFRESH_RATE_120);
         }
 
-        // 3. Settings.Secure match_content_frame_rate = 0 (SWITCHING_TYPE_NONE)
+        // 4. Settings.Secure match_content_frame_rate = 0 (SWITCHING_TYPE_NONE)
         final int matchContent = Settings.Secure.getInt(cr, SECURE_MATCH_CONTENT_FRAME_RATE, -1);
         if (matchContent != 0) {
             Settings.Secure.putInt(cr, SECURE_MATCH_CONTENT_FRAME_RATE, 0);
         }
 
-        // 4. SurfaceFlinger transaction 1035 -> lock `sdc_120` (SA-120Hz + Fixed-TE)
+        // 5. SurfaceFlinger transaction 1035 -> lock `sdc_120` (SA-120Hz + Fixed-TE)
         final DisplayManager dm = context.getSystemService(DisplayManager.class);
         if (dm == null) {
             return;
@@ -178,14 +197,30 @@ public final class DisplayLockController {
 
     private void releaseLock(Context context) {
         final ContentResolver cr = context.getContentResolver();
-        // Passing modeId = -1 clears `mDebugDisplayModeSetByBackdoor` in SurfaceFlinger.cpp:7780
+        // Passing modeId = -1 clears `mDebugDisplayModeSetByBackdoor` in SurfaceFlinger.cpp
         transactSurfaceFlingerMode(UNLOCK_BACKDOOR_MODE_ID);
         mLastLockedModeId = -1;
+
+        writeSysfsLine(OPLUS_ADFR_NODE, ADFR_DYNAMIC_LTPO);
+        writeSysfsLine(OPLUS_MIN_FPS_NODE, MIN_FPS_DYNAMIC_1);
 
         Settings.System.putFloat(cr, SYSTEM_MIN_REFRESH_RATE, REFRESH_RATE_60);
         Settings.System.putFloat(cr, SYSTEM_PEAK_REFRESH_RATE, REFRESH_RATE_120);
         Settings.Secure.putInt(cr, SECURE_MATCH_CONTENT_FRAME_RATE, 1);
-        Log.i(TAG, "Released SurfaceFlinger 120Hz backdoor lock (Dynamic 60-120Hz enabled)");
+        Log.i(TAG, "Released 120Hz lock (Dynamic LTPO 1-120Hz enabled)");
+    }
+
+    private static void writeSysfsLine(String path, String value) {
+        final File node = new File(path);
+        if (!node.exists()) {
+            return;
+        }
+        try (BufferedWriter writer = new BufferedWriter(new FileWriter(node))) {
+            writer.write(value);
+            writer.newLine();
+        } catch (IOException e) {
+            Log.w(TAG, "Unable to write '" + value + "' to " + path + ": " + e.getMessage());
+        }
     }
 
     private static int getTargetWidth(Display display) {

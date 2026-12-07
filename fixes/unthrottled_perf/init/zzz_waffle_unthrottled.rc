@@ -1,0 +1,43 @@
+#
+# SPDX-FileCopyrightText: 2026 Custom Waffle Fixes
+# SPDX-License-Identifier: Apache-2.0
+#
+# Installed at `/vendor/etc/init/zzz_waffle_unthrottled.rc`.
+# Android `init` (`system/core/init/parser.cpp`) sorts `/vendor/etc/init/*`
+# lexicographically, guaranteeing this file is parsed AFTER
+# `/vendor/etc/init/init_thermal-engine-v2.rc`.
+#
+
+# Override Qualcomm's userspace thermal-engine-v2 service so neither `class_start main`
+# nor `restart thermal-engine` on `sys.boot_completed=1` throttles CPU clusters at 35C
+# or Adreno 750 GPU clocks at 43C. Hardware silicon safety trips (108-125C TSENS + PMIC)
+# remain active independently inside the kernel device tree (`pineapple-thermal.dtsi`).
+service thermal-engine /vendor/bin/thermal-engine-v2
+    override
+    class main
+    user root
+    group root
+    socket thermal-send-client stream 0660 system oem_2907
+    socket thermal-recv-client stream 0660 system oem_2907
+    socket thermal-recv-passive-client stream 0660 system oem_2907
+    socket thermal-send-rule stream 0660 system oem_2907
+    disabled
+    oneshot
+
+# Runs in `u:r:vendor_qti_init_shell:s0` (identical domain & groups to `kernel-post-boot`)
+# immediately after Qualcomm's `init.kernel.post_boot-pineapple_default_2_3_2_1.sh` sets
+# `vendor.post_boot.parsed=1`.
+service vendor.waffle-unthrottled /vendor/bin/sh /vendor/bin/init.waffle.unthrottled.sh
+    class late_start
+    user root
+    group root system wakelock graphics
+    disabled
+    oneshot
+
+on property:vendor.post_boot.parsed=1
+    stop thermal-engine
+    start vendor.waffle-unthrottled
+
+on property:sys.boot_completed=1
+    stop thermal-engine
+    start vendor.waffle-unthrottled

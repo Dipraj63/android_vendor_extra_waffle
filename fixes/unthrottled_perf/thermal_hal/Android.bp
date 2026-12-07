@@ -1,0 +1,36 @@
+//
+// SPDX-FileCopyrightText: 2026 Custom Waffle Fixes
+// SPDX-License-Identifier: Apache-2.0
+//
+
+cc_binary {
+    name: "android.hardware.thermal-service.waffle",
+    // Installs to `/vendor/bin/hw/android.hardware.thermal-service.example`,
+    // which matches AOSP's built-in SELinux `system/sepolicy/vendor/file_contexts`
+    // entry (`u:object_r:hal_thermal_default_exec:s0`) while avoiding any Ninja
+    // output-path collision with `android.hardware.thermal-service.qti` (the
+    // upstream AOSP example module has `installable: false`).
+    stem: "android.hardware.thermal-service.example",
+    relative_install_path: "hw",
+    vendor: true,
+
+    overrides: ["android.hardware.thermal-service.qti"],
+    init_rc: ["android.hardware.thermal-service.waffle.rc"],
+    vintf_fragments: ["android.hardware.thermal-service.waffle.xml"],
+
+    shared_libs: [
+        "android.hardware.thermal-V3-ndk",
+        "libbase",
+        "libbinder_ndk",
+        "liblog",
+    ],
+    srcs: [
+        "main.cpp",
+        "WaffleThermal.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}

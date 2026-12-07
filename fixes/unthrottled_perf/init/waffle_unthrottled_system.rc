@@ -1,0 +1,27 @@
+#
+# SPDX-FileCopyrightText: 2026 Custom Waffle Fixes
+# SPDX-License-Identifier: Apache-2.0
+#
+# Installed at `/system_ext/etc/init/waffle_unthrottled_system.rc`.
+# Ensures OnePlus `horae` stays stopped even across dirty flashes and locks
+# `ThermalManagerService` status override to `0` (`THERMAL_STATUS_NONE`) via
+# `u:r:shell:s0` (`AID_SHELL`) as a belt-and-suspenders safeguard alongside
+# `android.hardware.thermal-service.waffle`.
+#
+
+service waffle-thermal-status-lock /system/bin/sh -c "/system/bin/cmd thermalservice override-status 0"
+    class late_start
+    user shell
+    group shell
+    seclabel u:r:shell:s0
+    disabled
+    oneshot
+
+on post-fs-data
+    setprop persist.sys.horae.enable 0
+    stop horae
+
+on property:sys.boot_completed=1
+    setprop persist.sys.horae.enable 0
+    stop horae
+    start waffle-thermal-status-lock

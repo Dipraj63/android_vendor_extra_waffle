@@ -12,4 +12,9 @@ android_app {
     certificate: "platform",
     platform_apis: true,
     system_ext_specific: true,
+
+    // Replaces crDroid's OplusLtpo APK (which otherwise resets
+    // /sys/kernel/oplus_display/adfr_config to 0x109f and min_fps to 1 on boot).
+    // Safe no-op on LineageOS trees where OplusLtpo is absent.
+    overrides: ["OplusLtpo"],
 }

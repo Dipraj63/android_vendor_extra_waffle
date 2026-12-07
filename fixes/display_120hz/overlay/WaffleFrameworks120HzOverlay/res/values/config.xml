@@ -5,7 +5,8 @@
 
      Overrides OPlusFrameworksResCommon (priority 300, config_defaultRefreshRate=0)
      and OPlusFrameworksResTarget (priority 350) so DisplayModeDirector boots
-     directly with mDefaultRefreshRate=120 and mDefaultPeakRefreshRate=120.
+     directly with 120Hz across normal, HBM sunlight, and HBM HDR states, with
+     an empty high-refresh-rate app blacklist.
 -->
 <resources>
     <!-- Default minimum/base refresh rate in DisplayModeDirector -->
@@ -13,4 +14,11 @@
 
     <!-- Default peak refresh rate in DisplayModeDirector -->
     <integer name="config_defaultPeakRefreshRate">120</integer>
+
+    <!-- Keep 120Hz in outdoor HBM sunlight & HDR modes -->
+    <integer name="config_defaultRefreshRateInHbmSunlight">120</integer>
+    <integer name="config_defaultRefreshRateInHbmHdr">120</integer>
+
+    <!-- Clear any app denylist forcing 60Hz -->
+    <string-array name="config_highRefreshRateBlacklist" translatable="false" />
 </resources>

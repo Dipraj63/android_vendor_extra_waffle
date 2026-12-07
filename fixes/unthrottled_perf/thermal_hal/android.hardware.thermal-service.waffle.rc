@@ -1,0 +1,10 @@
+#
+# SPDX-FileCopyrightText: 2026 Custom Waffle Fixes
+# SPDX-License-Identifier: Apache-2.0
+#
+
+service vendor.thermal-hal /vendor/bin/hw/android.hardware.thermal-service.example
+    interface aidl android.hardware.thermal.IThermal/default
+    class hal
+    user root
+    group root system
