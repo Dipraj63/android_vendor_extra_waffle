@@ -40,7 +40,30 @@ placing this repository at `<rom-root>/vendor/extra` bakes **every single optimi
 
 ---
 
-## Quick Usage (crDroid 17.0)
+## Option A (Recommended): 100% Sovereign Self-Hosted GitHub Mode (Zero Reliance on Maintainers)
+
+Want every OnePlus 12 (`waffle` / `sm8650`) repository, crDroid core repository, and the root `android` manifest hosted independently under **your own GitHub account** (NOT GitHub UI forks, with `crdroid.dependencies` stripped and every remaining repo cryptographically locked to exact 40-char commit SHAs so upstream changes can never affect your ROM)?
+
+```bash
+# 1. Authenticate GitHub CLI once:
+sudo apt install -y gh git-lfs
+gh auth login --hostname github.com --git-protocol https
+
+# 2. Run the turnkey bootstrapper (add --all-crdroid to mirror all 64 crDroid repos too):
+./scripts/bootstrap-own-github.sh --github-user YOUR_GITHUB_USERNAME
+
+# 3. Initialize & build 100% from YOUR GitHub manifest forever:
+mkdir -p ~/crdroid && cd ~/crdroid
+repo init -u https://github.com/YOUR_GITHUB_USERNAME/android.git -b 17.0 --git-lfs --depth=1
+repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle --prune -j8
+repo forall -g lfs -c 'git lfs pull'
+./vendor/extra/scripts/verify-rom-tree.sh
+source build/envsetup.sh && brunch waffle
+```
+
+---
+
+## Option B: Direct Local Mode (crDroid 17.0)
 
 ```bash
 # 1. Inside your crDroid 17.0 workspace root:
@@ -48,7 +71,7 @@ mkdir -p .repo/local_manifests
 cp vendor/extra/manifests/crdroid_17_waffle.xml .repo/local_manifests/waffle.xml
 
 # 2. Sync all repos + pull Git LFS camera/radio binaries:
-repo sync -c --no-clone-bundle --no-tags -j$(nproc --all)
+repo sync -c --no-clone-bundle --no-tags -j8
 repo forall -c 'git lfs pull'
 
 # 3. Run the pre-build flight check:

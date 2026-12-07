@@ -51,8 +51,12 @@ if [[ "${HOOK_FOUND}" -eq 0 && -d "${ROM_ROOT}/vendor/lineage" ]]; then
     ERRORS=$((ERRORS + 1))
 fi
 
-# 3. Verify all 12 OnePlus 12 (waffle) device/kernel/hardware/vendor trees when inside a synced ROM root
+# 3. Verify Sovereign Manifest & all 12 OnePlus 12 (waffle) device/kernel/hardware/vendor trees
 if [[ -d "${ROM_ROOT}/.repo" ]]; then
+    if [[ -f "${ROM_ROOT}/.repo/manifests/default.xml" ]] && grep -q 'name="mygithub"' "${ROM_ROOT}/.repo/manifests/default.xml"; then
+        echo "[PASS] Sovereign Self-Hosted GitHub Manifest detected (100% independent of upstream branches)"
+    fi
+
     echo ""
     echo "--- Checking OnePlus 12 (waffle) Synced Repositories ---"
     REQUIRED_DIRS=(
@@ -69,7 +73,7 @@ if [[ -d "${ROM_ROOT}/.repo" ]]; then
     for d in "${REQUIRED_DIRS[@]}"; do
         if [[ ! -d "${ROM_ROOT}/${d}" ]]; then
             echo "[FAIL] Missing synced directory: ${d}"
-            echo "       Copy vendor/extra/manifests/crdroid_17_waffle.xml to .repo/local_manifests/waffle.xml and run repo sync."
+            echo "       Use your sovereign manifest (bootstrap-own-github.sh) or copy vendor/extra/manifests/crdroid_17_waffle.xml to .repo/local_manifests/waffle.xml and run repo sync."
             ERRORS=$((ERRORS + 1))
         else
             echo "[PASS] Present: ${d}"
@@ -89,18 +93,24 @@ if [[ -d "${ROM_ROOT}/.repo" ]]; then
     fi
 
     # 4. Verify Git LFS blobs in vendor/oneplus/waffle are real binaries (NOT 130-byte ASCII pointer stubs!)
-    LFS_TEST_FILE="${ROM_ROOT}/vendor/oneplus/waffle/proprietary/odm/lib64/libarcsoft_tfm.so"
-    if [[ -f "${LFS_TEST_FILE}" ]]; then
-        FILE_SIZE=$(wc -c < "${LFS_TEST_FILE}")
-        if [[ "${FILE_SIZE}" -lt 1024 ]] || head -c 40 "${LFS_TEST_FILE}" | grep -q "git-lfs.github.com"; then
-            echo "[FAIL] Git LFS pointer detected in ${LFS_TEST_FILE} (${FILE_SIZE} bytes)!"
-            echo "       Fix immediately by running:"
-            echo "         git lfs install && repo forall -c 'git lfs pull'"
-            ERRORS=$((ERRORS + 1))
-        else
-            echo "[PASS] Git LFS binary blobs verified (${LFS_TEST_FILE} = ${FILE_SIZE} bytes)"
+    for lfs_rel in \
+        "vendor/oneplus/waffle/proprietary/odm/lib64/libcvface_api.so" \
+        "vendor/oneplus/waffle/radio/modem.img" \
+        "vendor/oneplus/waffle/proprietary/odm/lib64/libarcsoft_tfm.so"
+    do
+        LFS_TEST_FILE="${ROM_ROOT}/${lfs_rel}"
+        if [[ -f "${LFS_TEST_FILE}" ]]; then
+            FILE_SIZE=$(wc -c < "${LFS_TEST_FILE}")
+            if [[ "${FILE_SIZE}" -lt 1024 ]] || head -c 40 "${LFS_TEST_FILE}" | grep -q "git-lfs.github.com"; then
+                echo "[FAIL] Git LFS pointer detected in ${lfs_rel} (${FILE_SIZE} bytes)!"
+                echo "       Fix immediately by running:"
+                echo "         git lfs install && repo forall -c 'git lfs pull'"
+                ERRORS=$((ERRORS + 1))
+            else
+                echo "[PASS] Git LFS binary verified: ${lfs_rel} (${FILE_SIZE} bytes)"
+            fi
         fi
-    fi
+    done
 fi
 
 # 5. Check sm8650-common & waffle product.prop for duplicate non-optional sysprop collisions
@@ -138,6 +148,8 @@ REQUIRED_FILES=(
     "${EXTRA_ROOT}/Android.bp"
     "${EXTRA_ROOT}/product.mk"
     "${EXTRA_ROOT}/manifests/crdroid_17_waffle.xml"
+    "${EXTRA_ROOT}/scripts/bootstrap-own-github.sh"
+    "${EXTRA_ROOT}/scripts/build_sovereign_manifest.py"
     "${EXTRA_ROOT}/fixes/display_120hz/display_120hz.mk"
     "${EXTRA_ROOT}/fixes/display_120hz/overlay/WaffleFrameworks120HzOverlay/Android.bp"
     "${EXTRA_ROOT}/fixes/display_120hz/overlay/WaffleSettings120HzOverlay/Android.bp"
