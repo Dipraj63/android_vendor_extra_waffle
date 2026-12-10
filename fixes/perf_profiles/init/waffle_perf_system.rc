@@ -1,0 +1,31 @@
+#
+# SPDX-FileCopyrightText: 2026 Custom Waffle Fixes
+# SPDX-License-Identifier: Apache-2.0
+#
+# Installed at `/system_ext/etc/init/waffle_perf_system.rc` (executed by PID 1 `u:r:init:s0`).
+# Tunes Linux 6.1 cgroup uclamp bounds per active performance profile:
+#   0 = Power saving
+#   1 = Balanced
+#   2 = Performance
+#   3 = Gaming
+#
+
+on property:sys.boot_completed=1 && property:sys.oplus.perf.effective=0
+    write /dev/cpuctl/top-app/cpu.uclamp.min 0
+    write /dev/cpuctl/top-app/cpu.uclamp.max 75
+    write /dev/cpuctl/foreground/cpu.uclamp.min 0
+
+on property:sys.boot_completed=1 && property:sys.oplus.perf.effective=1
+    write /dev/cpuctl/top-app/cpu.uclamp.min 0
+    write /dev/cpuctl/top-app/cpu.uclamp.max max
+    write /dev/cpuctl/foreground/cpu.uclamp.min 0
+
+on property:sys.boot_completed=1 && property:sys.oplus.perf.effective=2
+    write /dev/cpuctl/top-app/cpu.uclamp.min 15
+    write /dev/cpuctl/top-app/cpu.uclamp.max max
+    write /dev/cpuctl/foreground/cpu.uclamp.min 5
+
+on property:sys.boot_completed=1 && property:sys.oplus.perf.effective=3
+    write /dev/cpuctl/top-app/cpu.uclamp.min 30
+    write /dev/cpuctl/top-app/cpu.uclamp.max max
+    write /dev/cpuctl/foreground/cpu.uclamp.min 10

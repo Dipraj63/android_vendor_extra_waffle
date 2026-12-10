@@ -18,9 +18,6 @@ PRODUCT_SOONG_NAMESPACES += \
 
 # ---------------------------------------------------------------------------
 # "My ROM, My Rules" -- Custom Build-Time Modules for OnePlus 12 (waffle)
-# Both modules are ENABLED by default. Set WAFFLE_DISABLE_120HZ_LOCK := true
-# or WAFFLE_DISABLE_UNTHROTTLED := true in your environment only if you ever
-# wish to build without one of them.
 # ---------------------------------------------------------------------------
 
 # Fix 01: Native Hardware-Level 120Hz Display Lock (SA-120Hz + Fixed-TE + OplusLtpo override)
@@ -28,9 +25,14 @@ ifneq ($(WAFFLE_DISABLE_120HZ_LOCK),true)
 $(call inherit-product, vendor/extra/fixes/display_120hz/display_120hz.mk)
 endif
 
-# Fix 02: Zero-Throttling CPU / GPU / FPS / Thermal Engine (preserves 112-125C silicon safety)
+# Fix 02: Zero-Throttling Thermal Engine (preserves 108-125C silicon safety)
 ifneq ($(WAFFLE_DISABLE_UNTHROTTLED),true)
 $(call inherit-product, vendor/extra/fixes/unthrottled_perf/unthrottled_perf.mk)
+endif
+
+# Fix 04: Sovereign 4-Profile Performance & Gaming Engine (Power Saving / Balanced / Performance / Gaming)
+ifneq ($(WAFFLE_DISABLE_PERF_PROFILES),true)
+$(call inherit-product, vendor/extra/fixes/perf_profiles/perf_profiles.mk)
 endif
 
 endif

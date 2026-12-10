@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string-array name="perf_per_app_entries">
+        <item>@string/perf_mode_default</item>
+        <item>@string/perf_mode_powersave</item>
+        <item>@string/perf_mode_balanced</item>
+        <item>@string/perf_mode_performance</item>
+        <item>@string/perf_mode_gaming</item>
+    </string-array>
+
+    <string-array name="perf_per_app_values" translatable="false">
+        <item>-1</item>
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </string-array>
+</resources>

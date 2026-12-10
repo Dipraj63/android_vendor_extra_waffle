@@ -1,0 +1,28 @@
+#
+# SPDX-FileCopyrightText: 2026 Custom Waffle Fixes
+# SPDX-License-Identifier: Apache-2.0
+#
+# Installed at `/vendor/etc/init/zzz_waffle_zz_perf.rc` (sorted lexicographically
+# after `zzz_waffle_unthrottled.rc`).
+# Spawns `/vendor/bin/init.waffle.perf.sh` in `u:r:vendor_qti_init_shell:s0` whenever
+# the active performance profile or Power HAL game/low-power mode changes.
+#
+
+service vendor.waffle-perf /vendor/bin/sh /vendor/bin/init.waffle.perf.sh
+    class late_start
+    user root
+    group root system wakelock graphics
+    disabled
+    oneshot
+
+on property:vendor.post_boot.parsed=1
+    start vendor.waffle-perf
+
+on property:vendor.post_boot.parsed=1 && property:sys.oplus.perf.effective=*
+    start vendor.waffle-perf
+
+on property:vendor.post_boot.parsed=1 && property:vendor.oplus.perf.hal_game=*
+    start vendor.waffle-perf
+
+on property:vendor.post_boot.parsed=1 && property:vendor.oplus.perf.hal_lowpower=*
+    start vendor.waffle-perf

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <com.android.settingslib.widget.TopIntroPreference
+        android:key="perf_intro"
+        android:title="@string/perf_profile_intro" />
+
+    <PreferenceCategory
+        android:key="perf_category_global"
+        android:title="@string/perf_category_global">
+
+        <com.android.settingslib.widget.SelectorWithWidgetPreference
+            android:key="profile_powersave"
+            android:persistent="false"
+            android:title="@string/perf_mode_powersave"
+            android:summary="@string/perf_mode_powersave_summary" />
+
+        <com.android.settingslib.widget.SelectorWithWidgetPreference
+            android:key="profile_balanced"
+            android:persistent="false"
+            android:title="@string/perf_mode_balanced"
+            android:summary="@string/perf_mode_balanced_summary" />
+
+        <com.android.settingslib.widget.SelectorWithWidgetPreference
+            android:key="profile_performance"
+            android:persistent="false"
+            android:title="@string/perf_mode_performance"
+            android:summary="@string/perf_mode_performance_summary" />
+
+        <com.android.settingslib.widget.SelectorWithWidgetPreference
+            android:key="profile_gaming"
+            android:persistent="false"
+            android:title="@string/perf_mode_gaming"
+            android:summary="@string/perf_mode_gaming_summary" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:key="perf_category_automation"
+        android:title="@string/perf_category_automation">
+
+        <SwitchPreferenceCompat
+            android:key="perf_auto_game"
+            android:defaultValue="true"
+            android:persistent="false"
+            android:title="@string/perf_auto_game_title"
+            android:summary="@string/perf_auto_game_summary" />
+
+        <Preference
+            android:key="perf_per_app"
+            android:title="@string/perf_per_app_title"
+            android:summary="@string/perf_per_app_summary">
+            <intent
+                android:targetClass="org.lineageos.settings.perf.PerfAppsActivity"
+                android:targetPackage="org.lineageos.settings.perf" />
+        </Preference>
+
+    </PreferenceCategory>
+
+    <com.android.settingslib.widget.FooterPreference
+        android:key="perf_footer"
+        android:selectable="false"
+        android:title="@string/perf_footer_info" />
+
+</PreferenceScreen>

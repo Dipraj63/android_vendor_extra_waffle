@@ -1,0 +1,8 @@
+type perf_app, domain, coredomain;
+
+app_domain(perf_app)
+hal_client_domain(perf_app, vendor_hal_oplus_touch)
+
+allow perf_app app_api_service:service_manager find;
+
+set_prop(perf_app, exported_system_prop)
