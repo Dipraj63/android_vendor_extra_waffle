@@ -3,11 +3,12 @@
 # SPDX-FileCopyrightText: 2026 Custom Waffle Fixes
 # SPDX-License-Identifier: Apache-2.0
 #
-# Post-boot thermal & display hardware unthrottler for OnePlus 12 (waffle / SM8650).
+# Post-boot thermal & GPU unthrottler for OnePlus 12 (waffle / SM8650).
 # Executed by `service vendor.waffle-unthrottled` in `u:r:vendor_qti_init_shell:s0`
 # after `init.kernel.post_boot-pineapple_default_2_3_2_1.sh` completes.
 # Dynamic CPU / WALT / core_ctl / GPU / Bus / UFS profile tuning is managed by
-# Fix 04 (`init.waffle.perf.sh`).
+# Fix 04 (`init.waffle.perf.sh`), and display refresh rate / resolution remain
+# 100% controlled by the user in Settings -> Display.
 #
 
 write_node() {
@@ -60,11 +61,5 @@ if [ -d "$KGSL" ]; then
     write_node "${KGSL}/max_clock_mhz" "$GPU_MAX_MHZ"
     write_node "${KGSL}/devfreq/max_freq" "$GPU_MAX_HZ"
 fi
-
-# ---------------------------------------------------------------------------
-# 3. Lock OnePlus 12 BOE X1 LTPO DDIC to SA-120Hz + Fixed-TE at kernel level
-# ---------------------------------------------------------------------------
-write_node "/sys/kernel/oplus_display/adfr_config" "0x0"
-write_node "/sys/kernel/oplus_display/min_fps" "120"
 
 exit 0

@@ -85,6 +85,11 @@ def main() -> int:
         hw_oplus / "sepolicy" / "qti" / "vendor" / "vendor_qti_init_shell.te",
         [
             "allow vendor_qti_init_shell vendor_sysfs_scsi_host:file rw_file_perms;",
+            "r_dir_file(vendor_qti_init_shell, sysfs_thermal)",
+            "allow vendor_qti_init_shell sysfs_thermal:file w_file_perms;",
+            "allow vendor_qti_init_shell sysfs_thermal:lnk_file r_file_perms;",
+            "r_dir_file(vendor_qti_init_shell, vendor_sysfs_graphics)",
+            "allow vendor_qti_init_shell vendor_sysfs_graphics:file w_file_perms;",
             "get_prop(vendor_qti_init_shell, exported_system_prop)",
             "set_prop(vendor_qti_init_shell, vendor_oplus_perf_prop)",
         ],

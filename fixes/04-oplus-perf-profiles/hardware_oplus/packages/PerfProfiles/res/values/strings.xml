@@ -6,7 +6,7 @@
 <resources>
     <string name="perf_profile_title">Performance profile</string>
     <string name="perf_profile_summary">Choose Power saving, Balanced, Performance, or Gaming hardware tuning</string>
-    <string name="perf_profile_intro">Tune Snapdragon 8 Gen 3 WALT scheduler, Adreno 750 GPU, LPDDR5X/LLCC bus, UFS 4.0 storage, and OPlus touch response.</string>
+    <string name="perf_profile_intro">Tune Snapdragon 8 Gen 3 WALT scheduler, Adreno 750 GPU, LPDDR5X/LLCC bus, UFS 4.0 storage, and OPlus touch response without overriding your chosen display refresh rate or resolution.</string>
 
     <string name="perf_tile_label">Performance</string>
 
@@ -14,16 +14,16 @@
     <string name="perf_category_automation">Smart automation</string>
 
     <string name="perf_mode_powersave">Power saving</string>
-    <string name="perf_mode_powersave_summary">Extends battery life by capping peak clocks and favoring efficiency cores</string>
+    <string name="perf_mode_powersave_summary">Strong battery backup with smooth daily UI: parks Gold+/Prime cores and lowers CPU/GPU clocks to ultra-efficient levels</string>
 
     <string name="perf_mode_balanced">Balanced</string>
-    <string name="perf_mode_balanced_summary">Recommended daily profile for smooth 120Hz UI and cool all-day battery life</string>
+    <string name="perf_mode_balanced_summary">Recommended daily profile for responsive UI and cool all-day battery life</string>
 
     <string name="perf_mode_performance">Performance</string>
-    <string name="perf_mode_performance_summary">Unlocks full CPU/GPU clocks, keeps Gold+ cores warm, and speeds up app launches</string>
+    <string name="perf_mode_performance_summary">Unlocks full 3.30 GHz Prime &amp; 903 MHz GPU clocks, prioritizes Gold+/Prime cores, and speeds up launches</string>
 
     <string name="perf_mode_gaming">Gaming</string>
-    <string name="perf_mode_gaming_summary">Sustains peak 120 FPS with zero core-halting, 8.33 ms WALT migration, warm GPU/L3/LLCC floors, UFS 4.0 boost, and OPlus Game Touch</string>
+    <string name="perf_mode_gaming_summary">Maximum unleashed gaming performance: locked 3.30 GHz Cortex-X4 Prime pipeline, 629–903 MHz Adreno 750, max LPDDR5X/LLCC/UFS 4.0 boost, and OPlus Game Touch</string>
 
     <string name="perf_auto_game_title">Automatic game boost</string>
     <string name="perf_auto_game_summary">Automatically switch to Gaming profile while playing games and restore your system profile on exit</string>
