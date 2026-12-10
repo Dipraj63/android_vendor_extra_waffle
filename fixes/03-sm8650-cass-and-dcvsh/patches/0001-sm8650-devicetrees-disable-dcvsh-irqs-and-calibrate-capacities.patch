@@ -1,0 +1,128 @@
+diff --git a/qcom/pineapple.dtsi b/qcom/pineapple.dtsi
+index da08e39..828f175 100644
+--- a/qcom/pineapple.dtsi
++++ b/qcom/pineapple.dtsi
+@@ -57,7 +57,7 @@
+ 			power-domain-names = "psci";
+ 			qcom,freq-domain = <&cpufreq_hw 0>;
+ 			#cooling-cells = <2>;
+-			capacity-dmips-mhz = <1024>;
++			capacity-dmips-mhz = <488>;
+ 			dynamic-power-coefficient = <100>;
+ 			next-level-cache = <&L2_0>;
+ 			L2_0: l2-cache {
+@@ -82,7 +82,7 @@
+ 			power-domain-names = "psci";
+ 			qcom,freq-domain = <&cpufreq_hw 0>;
+ 			#cooling-cells = <2>;
+-			capacity-dmips-mhz = <1024>;
++			capacity-dmips-mhz = <488>;
+ 			dynamic-power-coefficient = <100>;
+ 			next-level-cache = <&L2_0>;
+ 		};
+@@ -98,7 +98,7 @@
+ 			next-level-cache = <&L2_2>;
+ 			#cooling-cells = <2>;
+ 			qcom,freq-domain = <&cpufreq_hw 3>;
+-			capacity-dmips-mhz = <1792>;
++			capacity-dmips-mhz = <980>;
+ 			dynamic-power-coefficient = <238>;
+ 			L2_2: l2-cache {
+ 			      compatible = "arm,arch-cache";
+@@ -117,7 +117,7 @@
+ 			power-domain-names = "psci";
+ 			qcom,freq-domain = <&cpufreq_hw 3>;
+ 			#cooling-cells = <2>;
+-			capacity-dmips-mhz = <1792>;
++			capacity-dmips-mhz = <980>;
+ 			dynamic-power-coefficient = <238>;
+ 			next-level-cache = <&L2_3>;
+ 			L2_3: l2-cache {
+@@ -137,7 +137,7 @@
+ 			power-domain-names = "psci";
+ 			qcom,freq-domain = <&cpufreq_hw 3>;
+ 			#cooling-cells = <2>;
+-			capacity-dmips-mhz = <1792>;
++			capacity-dmips-mhz = <983>;
+ 			dynamic-power-coefficient = <238>;
+ 			next-level-cache = <&L2_4>;
+ 			L2_4: l2-cache {
+@@ -158,7 +158,7 @@
+ 			power-domain-names = "psci";
+ 			qcom,freq-domain = <&cpufreq_hw 1>;
+ 			#cooling-cells = <2>;
+-			capacity-dmips-mhz = <1792>;
++			capacity-dmips-mhz = <983>;
+ 			dynamic-power-coefficient = <238>;
+ 			next-level-cache = <&L2_5>;
+ 			L2_5: l2-cache {
+@@ -178,7 +178,7 @@
+ 			power-domain-names = "psci";
+ 			qcom,freq-domain = <&cpufreq_hw 1>;
+ 			#cooling-cells = <2>;
+-			capacity-dmips-mhz = <1792>;
++			capacity-dmips-mhz = <983>;
+ 			dynamic-power-coefficient = <238>;
+ 			next-level-cache = <&L2_6>;
+ 			L2_6: l2-cache {
+@@ -198,7 +198,7 @@
+ 			power-domain-names = "psci";
+ 			qcom,freq-domain = <&cpufreq_hw 2>;
+ 			#cooling-cells = <2>;
+-			capacity-dmips-mhz = <1894>;
++			capacity-dmips-mhz = <1024>;
+ 			dynamic-power-coefficient = <588>;
+ 			next-level-cache = <&L2_7>;
+ 			L2_7: l2-cache {
+@@ -216,30 +216,22 @@
+ 				core1 {
+ 					cpu = <&CPU1>;
+ 				};
+-			};
+-
+-			cluster1 {
+-				core0 {
++				core2 {
+ 					cpu = <&CPU2>;
+ 				};
+-				core1 {
++				core3 {
+ 					cpu = <&CPU3>;
+ 				};
+-				core2 {
++				core4 {
+ 					cpu = <&CPU4>;
+ 				};
+-			};
+-
+-			cluster2 {
+-				core0 {
++				core5 {
+ 					cpu = <&CPU5>;
+ 				};
+-				core1 {
++				core6 {
+ 					cpu = <&CPU6>;
+ 				};
+-			};
+-			cluster3 {
+-				core0 {
++				core7 {
+ 					cpu = <&CPU7>;
+ 				};
+ 			};
+@@ -1333,14 +1325,6 @@
+ 			    "freq-domain3";
+ 		clocks = <&rpmhcc RPMH_CXO_CLK>, <&gcc GCC_GPLL0>;
+ 		clock-names = "xo", "alternate";
+-		interrupts = <GIC_SPI 30 IRQ_TYPE_LEVEL_HIGH>,
+-			     <GIC_SPI 31 IRQ_TYPE_LEVEL_HIGH>,
+-			     <GIC_SPI 19 IRQ_TYPE_LEVEL_HIGH>,
+-			     <GIC_SPI 738 IRQ_TYPE_LEVEL_HIGH>;
+-		interrupt-names = "dcvsh0_int",
+-				  "dcvsh1_int",
+-				  "dcvsh2_int",
+-				  "dcvsh3_int";
+ 		#freq-domain-cells = <1>;
+ 	};
+ 
