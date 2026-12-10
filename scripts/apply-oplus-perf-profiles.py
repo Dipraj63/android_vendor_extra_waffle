@@ -39,6 +39,7 @@ def main() -> int:
     if dst_pkg.exists():
         shutil.rmtree(dst_pkg)
     shutil.copytree(src_root / "packages" / "PerfProfiles", dst_pkg)
+    (dst_pkg / "Android.bp.tmpl").rename(dst_pkg / "Android.bp")
 
     # 2. Copy updated power/power-mode.cpp
     shutil.copy2(src_root / "power" / "power-mode.cpp", hw_oplus / "power" / "power-mode.cpp")
