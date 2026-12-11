@@ -5,7 +5,7 @@
 # Installed at `/vendor/etc/init/zzz_waffle_zz_perf.rc` (sorted lexicographically
 # after `zzz_waffle_unthrottled.rc`).
 # Spawns `/vendor/bin/init.waffle.perf.sh` in `u:r:vendor_qti_init_shell:s0` whenever
-# the active performance profile or Power HAL game/low-power mode changes.
+# boot completes or the active performance profile / Power HAL mode changes.
 #
 
 service vendor.waffle-perf /vendor/bin/sh /vendor/bin/init.waffle.perf.sh
@@ -16,6 +16,9 @@ service vendor.waffle-perf /vendor/bin/sh /vendor/bin/init.waffle.perf.sh
     oneshot
 
 on property:vendor.post_boot.parsed=1
+    start vendor.waffle-perf
+
+on property:sys.boot_completed=1
     start vendor.waffle-perf
 
 on property:vendor.post_boot.parsed=1 && property:sys.oplus.perf.effective=*

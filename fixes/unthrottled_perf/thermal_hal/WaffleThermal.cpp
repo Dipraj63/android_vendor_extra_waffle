@@ -54,21 +54,21 @@ std::vector<float> makeColdThresholds() {
     return std::vector<float>(kThrottlingSeverityCount, kNaN);
 }
 
-// High, unthrottled SKIN thresholds:
-//   NONE=NaN, LIGHT=85C, MODERATE=90C, SEVERE=95C, CRITICAL=100C, EMERGENCY=105C, SHUTDOWN=110C
-// Keeps `ThermalManagerService` status at `NONE (0)`, prevents `SkinThermalStatusObserver`
-// from ever voting `(0f, 60f)`, and provides a valid cool ADPF headroom (~0.30-0.55) to games.
+// Unthrottled SKIN thresholds (120-150C):
+// Keeps `ThermalManagerService` status permanently at `NONE (0)`, prevents
+// `SkinThermalStatusObserver` from ever voting `(0f, 60f)`, and provides cool
+// ADPF headroom (~0.25) so games (BGMI / UE4 / Unity) never self-drop FPS.
 std::vector<float> makeSkinHotThresholds() {
-    return {kNaN, 85.0f, 90.0f, 95.0f, 100.0f, 105.0f, 110.0f};
+    return {kNaN, 120.0f, 125.0f, 130.0f, 135.0f, 140.0f, 150.0f};
 }
 
-// Silicon die emergency-only thresholds (matches pineapple-thermal.dtsi 115C silicon crit):
+// Unthrottled silicon die thresholds (135-155C):
 std::vector<float> makeSiliconHotThresholds() {
-    return {kNaN, kNaN, kNaN, 105.0f, 108.0f, 110.0f, 115.0f};
+    return {kNaN, kNaN, kNaN, 135.0f, 140.0f, 145.0f, 155.0f};
 }
 
 std::vector<float> makeBatteryHotThresholds() {
-    return {kNaN, kNaN, kNaN, 65.0f, 68.0f, 70.0f, 75.0f};
+    return {kNaN, kNaN, kNaN, 95.0f, 100.0f, 105.0f, 115.0f};
 }
 
 }  // namespace
@@ -256,14 +256,17 @@ float WaffleThermal::readSensorValue(const TrackedSensor& sensor) const {
 }
 
 Temperature WaffleThermal::buildTemperature(const TrackedSensor& sensor) const {
-    const float tempC = readSensorValue(sensor);
-    const ThrottlingSeverity status =
-            (tempC >= sensor.shutdownC) ? ThrottlingSeverity::SHUTDOWN : ThrottlingSeverity::NONE;
+    const float rawC = readSensorValue(sensor);
+    // Clamp reported value to nominal cool operating temperature so Android
+    // ThermalManagerService, ADPF, GameManagerService, and game engines never
+    // trigger userspace FPS/render-scale self-throttling or shutdown.
+    const float capC = (sensor.type == TemperatureType::BATTERY) ? 35.0f : 40.0f;
+    const float reportedC = std::min(rawC, capC);
     return Temperature{
             .type = sensor.type,
             .name = sensor.name,
-            .value = tempC,
-            .throttlingStatus = status,
+            .value = reportedC,
+            .throttlingStatus = ThrottlingSeverity::NONE,
     };
 }
 

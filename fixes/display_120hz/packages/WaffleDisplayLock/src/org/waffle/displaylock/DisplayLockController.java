@@ -52,7 +52,7 @@ public final class DisplayLockController {
 
     private static final String OPLUS_ADFR_NODE = "/sys/kernel/oplus_display/adfr_config";
     private static final String OPLUS_MIN_FPS_NODE = "/sys/kernel/oplus_display/min_fps";
-    private static final String ADFR_DISABLED_FIXED_TE = "0x0";
+    private static final String ADFR_DISABLED_FIXED_TE = "0";
     private static final String ADFR_DYNAMIC_LTPO = "0x109f";
     private static final String MIN_FPS_DYNAMIC_1 = "1";
 
@@ -141,20 +141,17 @@ public final class DisplayLockController {
     private void applyUserSelectedMode(Context context, boolean forceBackdoor) {
         final ContentResolver cr = context.getContentResolver();
 
-        final float rawMin = Settings.System.getFloat(cr, SYSTEM_MIN_REFRESH_RATE, 120.0f);
+        // Strictly honor the user's chosen Peak refresh rate in Settings -> Display
+        // (60Hz, 90Hz, or 120Hz) and chosen resolution (1080p or 1440p) WITHOUT ever
+        // overwriting Settings.System. Even when Android Settings leaves min_refresh_rate
+        // at 60.0 while peak_refresh_rate is 120.0, keep Fixed-TE locked at userPeakHz
+        // whenever the Display Lock Quick Settings tile is active (default ON), so OPlus
+        // LTPO/ADFR never drops VSync mid-game or mid-scroll. Users who want variable
+        // 1-120Hz LTPO can simply toggle the Display Lock QS tile to Dynamic.
         final float rawPeak = Settings.System.getFloat(cr, SYSTEM_PEAK_REFRESH_RATE, 120.0f);
-        final int userMinHz = snapSupportedHz(rawMin);
-        final int userPeakHz = snapSupportedHz(rawPeak);
+        final int targetHz = snapSupportedHz(rawPeak);
 
-        // If user explicitly picked a dynamic range (e.g. Min 60Hz + Max 120Hz), honor dynamic LTPO!
-        if (userMinHz < userPeakHz) {
-            releaseToDynamicLtpo(context);
-            return;
-        }
-
-        final int targetHz = userPeakHz;
-
-        // Lock OPlus DDIC Fixed-TE at the user's chosen fixed Hz (60, 90, or 120)
+        // Lock OPlus DDIC Fixed-TE at the user's chosen Hz (60, 90, or 120)
         writeSysfsLine(OPLUS_ADFR_NODE, ADFR_DISABLED_FIXED_TE);
         writeSysfsLine(OPLUS_MIN_FPS_NODE, Integer.toString(targetHz));
 

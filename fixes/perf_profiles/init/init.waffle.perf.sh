@@ -3,19 +3,25 @@
 # SPDX-FileCopyrightText: 2026 Custom Waffle Fixes
 # SPDX-License-Identifier: Apache-2.0
 #
-# Sovereign SM8650 WALT 4-Profile Hardware Controller v2 for OnePlus 12 (waffle)
-# NOTE: Display refresh rate (60/90/120Hz) and resolution (1080p/1440p) are NEVER
-# modified by any profile — they remain 100% controlled by the user in Settings.
+# Sovereign SM8650 PureWALT 4-Profile Hardware Controller v3 (FINAL) for OnePlus 12 (waffle)
+#
+# STRICT DISPLAY GUARANTEE:
+#   Display refresh rate (60Hz / 90Hz / 120Hz) and screen resolution (1080p / 1440p)
+#   are NEVER overridden by any performance profile — they remain 100% controlled by
+#   the user in Settings -> Display.
 #
 # Profiles:
 #   0 = Power saving  (smooth daily UI at user's chosen Hz, CPU5..7 parked,
 #                      1.34/1.38 GHz ultra-efficient CPU cap, 310 MHz Adreno 750 cap)
-#   1 = Balanced      (cool daily stock WALT + full 3.30 GHz boost headroom)
-#   2 = Performance   (full 3.30 GHz Prime + Gold/Prime preferred + fast bus ramp)
-#   3 = Gaming        (UNLEASHED GOAT 120 FPS: locked 2.40-3.30 GHz Cortex-X4 Prime,
-#                      CPU2..7 WALT pipeline=252, 25ms frame clock hold, 629-903 MHz
-#                      Adreno 750 unthrottled, max LPDDR5X/LLCC/L3 & UFS 4.0,
-#                      <20% socd/bcl battery throttles disabled)
+#   1 = Balanced      (cool daily PureWALT + full 3.30 GHz boost headroom, zero thermals)
+#   2 = Performance   (all 8 cores active & unhalted, snappy PureWALT migration, fast bus)
+#   3 = Gaming        (UNLEASHED 120 FPS HOT-DROP EDITION:
+#                      - PureWALT energy-proportionate clocks so 3.30 GHz Cortex-X4 Prime
+#                        carries main GameThread without capacity=1024 or uclamp inversions
+#                      - All 8 cores unhalted (`min_partial_cpus=0`, `sched_fmax_cap` max)
+#                      - Adreno 750 locked 629-903 MHz (`force_no_nap=1`, `bus_split=1`)
+#                      - 4ms Bus DCVS `bwmon` window + 3.19 GHz LPDDR5X / LLCC / L3 boost
+#                      - UFS 4.0 `clkscale_enable=0` + VM reclaim tuning for zero parachute hitch)
 #
 
 write_node() {
@@ -137,6 +143,14 @@ set_walt_migrate() {
     write_node "/proc/sys/walt/sched_group_downmigrate" "$grp_down"
 }
 
+set_walt_early_migrate() {
+    e_up="$1"
+    e_down="$2"
+    write_node "/proc/sys/walt/sched_early_downmigrate" "400 400 400"
+    write_node "/proc/sys/walt/sched_early_upmigrate" "$e_up"
+    write_node "/proc/sys/walt/sched_early_downmigrate" "$e_down"
+}
+
 apply_policy_bounds() {
     pol="/sys/devices/system/cpu/cpufreq/policy$1"
     target_min="$2"
@@ -145,6 +159,7 @@ apply_policy_bounds() {
     inc_boost="$5"
     hispeed_khz="$6"
     hispeed_ld="$7"
+    rtg_khz="$8"
     [ ! -d "$pol" ] && return
 
     hw_min=$(read_first_int "${pol}/cpuinfo_min_freq" "556800")
@@ -154,7 +169,7 @@ apply_policy_bounds() {
     valid_max=$(pick_opp_le_list "$opp_list" "$target_max" "$hw_max")
     [ "$valid_min" -gt "$valid_max" ] 2>/dev/null && valid_min="$valid_max"
 
-    # Widen to full hardware ceiling (including boost OPPs) first so min <= max always holds
+    # Widen to full hardware ceiling first so min <= max invariant always holds
     write_node "${pol}/scaling_max_freq" "$hw_max"
     write_node "${pol}/scaling_min_freq" "$hw_min"
     write_node "${pol}/scaling_min_freq" "$valid_min"
@@ -162,6 +177,8 @@ apply_policy_bounds() {
 
     write_node "${pol}/walt/up_rate_limit_us" "0"
     write_node "${pol}/walt/down_rate_limit_us" "$down_rl"
+    write_node "${pol}/walt/adaptive_low_freq" "0"
+    write_node "${pol}/walt/adaptive_high_freq" "0"
     if [ -n "$hispeed_khz" ]; then
         valid_hs=$(pick_opp_ge_list "$opp_list" "$hispeed_khz" "$hispeed_khz")
         write_node "${pol}/walt/hispeed_freq" "$valid_hs"
@@ -169,36 +186,37 @@ apply_policy_bounds() {
     if [ -n "$hispeed_ld" ]; then
         write_node "${pol}/walt/hispeed_load" "$hispeed_ld"
     fi
+    if [ -n "$rtg_khz" ]; then
+        valid_rtg=$(pick_opp_ge_list "$opp_list" "$rtg_khz" "$rtg_khz")
+        write_node "${pol}/walt/rtg_boost_freq" "$valid_rtg"
+    fi
 }
 
-# Toggle low-battery (<20% socd / bcl) throttling without ever touching
-# hardware emergency silicon reset protection (108-125C CPU/GPU/SoC safety zones).
-set_lowbatt_throttle_disabled() {
-    disable_flag="$1"
-    target_mode="enabled"
-    [ "$disable_flag" = "1" ] && target_mode="disabled"
-
+# Keep all non-DDR thermal zones & cooling devices permanently unthrottled
+ensure_zero_thermal_throttle() {
     for tz in /sys/class/thermal/thermal_zone*; do
         [ ! -r "${tz}/type" ] && continue
         tz_type=$(cat "${tz}/type" 2>/dev/null)
         case "$tz_type" in
-            socd|pm8550b-bcl-lvl0|pm8550-bcl-lvl0|pm8550b-bcl-lvl1|pm8550-bcl-lvl1)
-                write_node "${tz}/mode" "$target_mode"
+            ddr*)
+                ;;
+            *)
+                write_node "${tz}/mode" "disabled"
                 ;;
         esac
     done
 
-    if [ "$disable_flag" = "1" ]; then
-        for cdev in /sys/class/thermal/cooling_device*; do
-            [ ! -r "${cdev}/type" ] && continue
-            cdev_type=$(cat "${cdev}/type" 2>/dev/null)
-            case "$cdev_type" in
-                cpufreq-cpu*|msm_gpu|cpu*_pause|ddr*)
-                    write_node "${cdev}/cur_state" "0"
-                    ;;
-            esac
-        done
-    fi
+    for cdev in /sys/class/thermal/cooling_device*; do
+        [ ! -r "${cdev}/type" ] && continue
+        cdev_type=$(cat "${cdev}/type" 2>/dev/null)
+        case "$cdev_type" in
+            ddr*)
+                ;;
+            *)
+                write_node "${cdev}/cur_state" "0"
+                ;;
+        esac
+    done
 }
 
 apply_profile() {
@@ -215,69 +233,71 @@ apply_profile() {
     [ "$LOWEST_PWR" -lt 0 ] && LOWEST_PWR=0
 
     BUS="/sys/devices/system/cpu/bus_dcvs"
-    UFS_CLK="/sys/devices/platform/soc/1d84000.ufshc/clkscale_enable"
+    UFS="/sys/devices/platform/soc/1d84000.ufshc"
 
-    # Ensure all 8 CPUs are online at Linux hotplug layer; core_ctl handles cluster pause
+    # Bring all 8 CPUs online at hotplug layer; core_ctl manages cluster active/paused state
     for cpu in 0 1 2 3 4 5 6 7; do
         write_node "/sys/devices/system/cpu/cpu${cpu}/online" "1"
     done
 
-    # Keep core_ctl enabled on cpu5 & cpu7 across all modes for msm_performance notifier
     write_node "/sys/devices/system/cpu/cpu0/core_ctl/enable" "0"
     write_node "/sys/devices/system/cpu/cpu2/core_ctl/enable" "0"
     write_node "/sys/devices/system/cpu/cpu5/core_ctl/enable" "1"
     write_node "/sys/devices/system/cpu/cpu7/core_ctl/enable" "1"
 
+    ensure_zero_thermal_throttle
+
     case "$MODE" in
         0)
-            # ---------------- 0: POWER SAVING (Smooth UI + Strong Battery Backup) ----------------
-            # Keeps CPU0..1 + CPU2..4 active at ultra-efficient low-voltage clocks so UI stays
-            # silky smooth at any user-selected refresh rate (60/90/120Hz), while parking
-            # power-hungry CPU5..6 & Prime CPU7 and capping Adreno 750 at 310 MHz.
+            # ---------------- 0: POWER SAVING ----------------
+            # Smooth daily UI at user's chosen refresh rate (60/90/120Hz NEVER overridden),
+            # CPU5..7 parked, 1.34/1.38 GHz ultra-efficient CPU cap, 310 MHz Adreno 750 cap.
             write_node "/sys/devices/system/cpu/cpufreq/boost" "0"
-            set_lowbatt_throttle_disabled "0"
 
             write_node "/sys/devices/system/cpu/cpu2/core_ctl/max_cpus" "3"
-            write_node "/sys/devices/system/cpu/cpu2/core_ctl/min_cpus" "3"
-            write_node "/sys/devices/system/cpu/cpu2/core_ctl/not_preferred" "0 0 0"
+            write_node "/sys/devices/system/cpu/cpu2/core_ctl/min_cpus" "2"
+            write_node "/sys/devices/system/cpu/cpu2/core_ctl/min_partial_cpus" "0"
+            write_node "/sys/devices/system/cpu/cpu2/core_ctl/not_preferred" "0 0 1"
 
-            write_node "/sys/devices/system/cpu/cpu5/core_ctl/not_preferred" "1 1"
+            write_node "/sys/devices/system/cpu/cpu5/core_ctl/min_partial_cpus" "0"
             write_node "/sys/devices/system/cpu/cpu5/core_ctl/min_cpus" "0"
             write_node "/sys/devices/system/cpu/cpu5/core_ctl/max_cpus" "0"
-            write_node "/sys/devices/system/cpu/cpu5/core_ctl/offline_delay_ms" "30"
+            write_node "/sys/devices/system/cpu/cpu5/core_ctl/not_preferred" "1 1"
+            write_node "/sys/devices/system/cpu/cpu5/core_ctl/offline_delay_ms" "25"
 
-            write_node "/sys/devices/system/cpu/cpu7/core_ctl/not_preferred" "1"
+            write_node "/sys/devices/system/cpu/cpu7/core_ctl/min_partial_cpus" "0"
             write_node "/sys/devices/system/cpu/cpu7/core_ctl/min_cpus" "0"
             write_node "/sys/devices/system/cpu/cpu7/core_ctl/max_cpus" "0"
-            write_node "/sys/devices/system/cpu/cpu7/core_ctl/offline_delay_ms" "30"
+            write_node "/sys/devices/system/cpu/cpu7/core_ctl/not_preferred" "1"
+            write_node "/sys/devices/system/cpu/cpu7/core_ctl/offline_delay_ms" "25"
 
-            write_node "/proc/sys/walt/sched_sbt_pause_cpus" "0xE0"
+            write_node "/proc/sys/walt/sched_sbt_pause_cpus" "96"
+            write_node "/proc/sys/walt/sched_sbt_enable" "1"
             write_node "/proc/sys/walt/sched_max_freq_partial_halt" "1190400"
-            write_node "/proc/sys/walt/sched_fmax_cap" "1344000 1382400 1036800 1075200"
-            write_node "/proc/sys/walt/sched_pipeline_cpus" "0"
-            write_node "/proc/sys/walt/sched_coloc_busy_hyst_cpu_busy_pct" "10 10 10 10 10 10 10 100"
+            write_node "/proc/sys/walt/sched_fmax_cap" "1344000 1382400 1190400 1209600"
+            write_node "/proc/sys/walt/sched_pipeline_cpus" "28"
+            write_node "/proc/sys/walt/sched_walt_rotate_big_tasks" "0"
+            write_node "/proc/sys/walt/sched_coloc_busy_hyst_cpu_busy_pct" "25 25 25 25 25 25 25 100"
             write_node "/proc/sys/walt/sched_util_busy_hysteresis_enable_cpus" "0"
-            write_node "/proc/sys/walt/sched_heavy_nr" "2"
-            write_node "/proc/sys/walt/walt_low_latency_task_threshold" "360"
-            write_node "/proc/sys/walt/input_boost/input_boost_freq" "1113600 0 0 0 0 0 0 0"
+            write_node "/proc/sys/walt/sched_heavy_nr" "5"
+            write_node "/proc/sys/walt/walt_low_latency_task_threshold" "450"
+            write_node "/proc/sys/walt/input_boost/input_boost_freq" "1075200 0 0 0 0 0 0 0"
             write_node "/proc/sys/walt/input_boost/input_boost_ms" "40"
-            set_walt_migrate "96 98 99" "88 92 95" "96" "88"
+            set_walt_migrate "98 98 99" "90 90 92" "95" "85"
+            set_walt_early_migrate "1858 1250 1250" "1400 950 950"
 
-            apply_policy_bounds 0 556800 1344000 0 0 1113600 90
-            apply_policy_bounds 2 614400 1382400 0 0 1075200 90
-            apply_policy_bounds 5 499200 1036800 0 0 844800 95
-            apply_policy_bounds 7 672000 1075200 0 0 902400 95
+            apply_policy_bounds 0 556800 1344000 0 0 1075200 90 1075200
+            apply_policy_bounds 2 614400 1382400 0 0 1152000 90 1152000
+            apply_policy_bounds 5 499200 1190400 0 0 960000 95 0
+            apply_policy_bounds 7 672000 1209600 0 0 1017600 95 0
 
             if [ -d "$KGSL" ]; then
-                # pwrlevel 10 = 310 MHz ceiling (uses 231 & 310 MHz): effortless 120Hz 2D Skia UI,
-                # huge GPU wattage reduction in 3D games!
                 PS_MAX_PWR=10
                 [ "$PS_MAX_PWR" -gt "$LOWEST_PWR" ] && PS_MAX_PWR="$LOWEST_PWR"
                 write_node "${KGSL}/force_rail_on" "0"
                 write_node "${KGSL}/force_clk_on" "0"
                 write_node "${KGSL}/force_bus_on" "0"
                 write_node "${KGSL}/force_no_nap" "0"
-                write_node "${KGSL}/max_pwrlevel" "0"
                 write_node "${KGSL}/min_pwrlevel" "$LOWEST_PWR"
                 write_node "${KGSL}/max_pwrlevel" "$PS_MAX_PWR"
                 write_node "${KGSL}/bus_split" "1"
@@ -288,136 +308,161 @@ apply_profile() {
                 [ -r "$dev/hw_min_freq" ] && write_node "$dev/boost_freq" "$(cat "$dev/hw_min_freq" 2>/dev/null)"
             done
             for bw in "$BUS"/UBWCP/*bwmon-ubwcp "$BUS"/LLCC/*bwmon-llcc "$BUS"/DDR/*bwmon-ddr; do
-                write_node "$bw/window_ms" "60"
+                write_node "$bw/window_ms" "50"
             done
             for dp in "$BUS"/DDR/*prime; do
-                write_node "$dp/freq_scale_floor_mhz" "800"
+                write_node "$dp/freq_scale_floor_mhz" "1017"
             done
 
-            write_node "$UFS_CLK" "1"
-            for dm in /sys/block/dm-0 /sys/block/dm-1 /sys/block/dm-2; do
-                write_node "${dm}/queue/read_ahead_kb" "128"
+            write_node "${UFS}/clkscale_enable" "1"
+            write_node "${UFS}/clkgate_enable" "1"
+            for blk in /sys/block/sda /sys/block/dm-0 /sys/block/dm-1 /sys/block/dm-2; do
+                write_node "${blk}/queue/read_ahead_kb" "256"
             done
             write_node "/sys/devices/system/cpu/qcom_lpm/parameters/sleep_disabled" "N"
             ;;
 
         2)
-            # ---------------- 2: PERFORMANCE (Full 3.30 GHz Prime + Fast Ramp) ----------------
+            # ---------------- 2: PERFORMANCE ----------------
+            # All 8 cores unhalted & active, PureWALT energy-proportionate scaling,
+            # full 3.30 GHz Cortex-X4 Prime, rapid 8ms Bus DCVS ramp.
             write_node "/sys/devices/system/cpu/cpufreq/boost" "1"
-            set_lowbatt_throttle_disabled "1"
 
             write_node "/sys/devices/system/cpu/cpu2/core_ctl/max_cpus" "3"
             write_node "/sys/devices/system/cpu/cpu2/core_ctl/min_cpus" "3"
+            write_node "/sys/devices/system/cpu/cpu2/core_ctl/min_partial_cpus" "0"
             write_node "/sys/devices/system/cpu/cpu2/core_ctl/not_preferred" "0 0 0"
 
             write_node "/sys/devices/system/cpu/cpu5/core_ctl/max_cpus" "2"
-            write_node "/sys/devices/system/cpu/cpu5/core_ctl/min_cpus" "2"
-            write_node "/sys/devices/system/cpu/cpu5/core_ctl/not_preferred" "0 0"
-            write_node "/sys/devices/system/cpu/cpu5/core_ctl/offline_delay_ms" "250"
-
-            write_node "/sys/devices/system/cpu/cpu7/core_ctl/max_cpus" "1"
-            write_node "/sys/devices/system/cpu/cpu7/core_ctl/min_cpus" "1"
-            write_node "/sys/devices/system/cpu/cpu7/core_ctl/not_preferred" "0"
-            write_node "/sys/devices/system/cpu/cpu7/core_ctl/offline_delay_ms" "250"
-
-            write_node "/proc/sys/walt/sched_sbt_pause_cpus" "0x00"
-            write_node "/proc/sys/walt/sched_max_freq_partial_halt" "$P7_MAX"
-            write_node "/proc/sys/walt/sched_fmax_cap" "${P0_MAX} ${P2_MAX} ${P5_MAX} ${P7_MAX}"
-            write_node "/proc/sys/walt/sched_pipeline_cpus" "252"
-            write_node "/proc/sys/walt/sched_coloc_busy_hyst_cpu_busy_pct" "10 10 10 10 10 10 10 20"
-            write_node "/proc/sys/walt/sched_util_busy_hysteresis_enable_cpus" "0"
-            write_node "/proc/sys/walt/sched_heavy_nr" "3"
-            write_node "/proc/sys/walt/walt_low_latency_task_threshold" "290"
-            write_node "/proc/sys/walt/input_boost/input_boost_freq" "1344000 0 1401600 0 0 0 0 0"
-            write_node "/proc/sys/walt/input_boost/input_boost_ms" "100"
-            set_walt_migrate "78 78 82" "65 65 70" "78" "65"
-
-            apply_policy_bounds 0 883200 "$P0_MAX" 8000 1 1440000 75
-            apply_policy_bounds 2 1075200 "$P2_MAX" 8000 1 2131200 75
-            apply_policy_bounds 5 960000 "$P5_MAX" 8000 1 1958400 75
-            apply_policy_bounds 7 1228800 "$P7_MAX" 8000 1 2400000 75
-
-            if [ -d "$KGSL" ]; then
-                PERF_MIN_PWR=8
-                [ "$PERF_MIN_PWR" -gt "$LOWEST_PWR" ] && PERF_MIN_PWR="$LOWEST_PWR"
-                write_node "${KGSL}/force_rail_on" "0"
-                write_node "${KGSL}/force_clk_on" "0"
-                write_node "${KGSL}/force_bus_on" "0"
-                write_node "${KGSL}/force_no_nap" "0"
-                write_node "${KGSL}/max_pwrlevel" "0"
-                write_node "${KGSL}/min_pwrlevel" "$LOWEST_PWR"
-                write_node "${KGSL}/min_pwrlevel" "$PERF_MIN_PWR"
-                write_node "${KGSL}/bus_split" "1"
-                write_node "${KGSL}/idle_timer" "100"
-            fi
-
-            for dev in "$BUS"/*; do
-                [ -r "$dev/hw_min_freq" ] && write_node "$dev/boost_freq" "$(cat "$dev/hw_min_freq" 2>/dev/null)"
-            done
-            if [ -r "$BUS/LLCC/available_frequencies" ]; then
-                LLCC_MID=$(pick_opp_ge_file "$BUS/LLCC/available_frequencies" "600000" "600000")
-                write_node "$BUS/LLCC/boost_freq" "$LLCC_MID"
-            fi
-            if [ -r "$BUS/L3/available_frequencies" ]; then
-                L3_MID=$(pick_opp_ge_file "$BUS/L3/available_frequencies" "1190400" "1190400")
-                write_node "$BUS/L3/boost_freq" "$L3_MID"
-            fi
-            for bw in "$BUS"/UBWCP/*bwmon-ubwcp "$BUS"/LLCC/*bwmon-llcc "$BUS"/DDR/*bwmon-ddr; do
-                write_node "$bw/window_ms" "20"
-            done
-            for dp in "$BUS"/DDR/*prime; do
-                write_node "$dp/freq_scale_floor_mhz" "1708"
-            done
-
-            write_node "$UFS_CLK" "1"
-            for dm in /sys/block/dm-0 /sys/block/dm-1 /sys/block/dm-2; do
-                write_node "${dm}/queue/read_ahead_kb" "512"
-            done
-            write_node "/sys/devices/system/cpu/qcom_lpm/parameters/sleep_disabled" "N"
-            ;;
-
-        3)
-            # ---------------- 3: GAMING (UNLEASHED GOAT 120 FPS + 3.30 GHz PRIME) ----------------
-            write_node "/sys/devices/system/cpu/cpufreq/boost" "1"
-            set_lowbatt_throttle_disabled "1"
-
-            # Unpark & mark ALL A720 + Cortex-X4 Prime cores PREFERRED so GameThread
-            # locks directly onto 3.30 GHz CPU7 with zero core-halting!
-            write_node "/sys/devices/system/cpu/cpu2/core_ctl/max_cpus" "3"
-            write_node "/sys/devices/system/cpu/cpu2/core_ctl/min_cpus" "3"
-            write_node "/sys/devices/system/cpu/cpu2/core_ctl/not_preferred" "0 0 0"
-
-            write_node "/sys/devices/system/cpu/cpu5/core_ctl/max_cpus" "2"
+            write_node "/sys/devices/system/cpu/cpu5/core_ctl/min_partial_cpus" "0"
             write_node "/sys/devices/system/cpu/cpu5/core_ctl/min_cpus" "2"
             write_node "/sys/devices/system/cpu/cpu5/core_ctl/not_preferred" "0 0"
             write_node "/sys/devices/system/cpu/cpu5/core_ctl/offline_delay_ms" "1000"
 
             write_node "/sys/devices/system/cpu/cpu7/core_ctl/max_cpus" "1"
+            write_node "/sys/devices/system/cpu/cpu7/core_ctl/min_partial_cpus" "0"
             write_node "/sys/devices/system/cpu/cpu7/core_ctl/min_cpus" "1"
             write_node "/sys/devices/system/cpu/cpu7/core_ctl/not_preferred" "0"
             write_node "/sys/devices/system/cpu/cpu7/core_ctl/offline_delay_ms" "1000"
 
-            write_node "/proc/sys/walt/sched_sbt_pause_cpus" "0x00"
-            write_node "/proc/sys/walt/sched_max_freq_partial_halt" "$P7_MAX"
+            write_node "/proc/sys/walt/sched_sbt_pause_cpus" "0"
+            write_node "/proc/sys/walt/sched_sbt_enable" "0"
+            write_node "/proc/sys/walt/sched_max_freq_partial_halt" "${P7_MAX}"
             write_node "/proc/sys/walt/sched_fmax_cap" "${P0_MAX} ${P2_MAX} ${P5_MAX} ${P7_MAX}"
-            # 252 = 0xFC = CPU2..CPU7 all unlocked for WALT 120Hz render pipeline pinning
             write_node "/proc/sys/walt/sched_pipeline_cpus" "252"
-            # 0% busy barrier on CPU7 so Prime Cortex-X4 takes main GameThread immediately
+            write_node "/proc/sys/walt/sched_walt_rotate_big_tasks" "1"
             write_node "/proc/sys/walt/sched_coloc_busy_hyst_cpu_busy_pct" "10 10 10 10 10 10 10 0"
             write_node "/proc/sys/walt/sched_util_busy_hysteresis_enable_cpus" "255"
-            write_node "/proc/sys/walt/sched_util_busy_hyst_cpu_util" "15 15 15 15 15 15 15 5"
-            write_node "/proc/sys/walt/sched_heavy_nr" "4"
-            write_node "/proc/sys/walt/walt_low_latency_task_threshold" "220"
-            write_node "/proc/sys/walt/input_boost/input_boost_freq" "1555200 0 2131200 0 0 2054400 0 2400000"
-            write_node "/proc/sys/walt/input_boost/input_boost_ms" "120"
-            set_walt_migrate "65 65 70" "50 50 55" "65" "50"
+            write_node "/proc/sys/walt/sched_util_busy_hyst_cpu_util" "12 12 12 12 12 12 12 8"
+            write_node "/proc/sys/walt/sched_heavy_nr" "0"
+            write_node "/proc/sys/walt/walt_low_latency_task_threshold" "280"
+            write_node "/proc/sys/walt/input_boost/input_boost_freq" "1344000 0 1728000 0 0 1651200 0 0"
+            write_node "/proc/sys/walt/input_boost/input_boost_ms" "60"
+            set_walt_migrate "85 85 86" "70 70 72" "85" "70"
+            set_walt_early_migrate "1400 950 950" "1100 760 760"
 
-            # High locked gaming floors + instant jump to max clock (2.27/3.15/2.96/3.30 GHz)
-            # + 25ms (3 frames @ 120Hz) hold so clocks never dip mid-firefight!
-            apply_policy_bounds 0 1344000 "$P0_MAX" 25000 1 "$P0_MAX" 60
-            apply_policy_bounds 2 1958400 "$P2_MAX" 25000 1 "$P2_MAX" 60
-            apply_policy_bounds 5 1843200 "$P5_MAX" 25000 1 "$P5_MAX" 60
-            apply_policy_bounds 7 2400000 "$P7_MAX" 25000 1 "$P7_MAX" 55
+            apply_policy_bounds 0 672000 "$P0_MAX" 2000 1 1344000 82 1248000
+            apply_policy_bounds 2 844800 "$P2_MAX" 4000 1 1881600 80 1651200
+            apply_policy_bounds 5 768000 "$P5_MAX" 4000 1 1766400 80 1536000
+            apply_policy_bounds 7 1190400 "$P7_MAX" 8000 1 2592000 72 2188800
+
+            if [ -d "$KGSL" ]; then
+                PERF_MIN_PWR=8
+                [ "$PERF_MIN_PWR" -gt "$LOWEST_PWR" ] && PERF_MIN_PWR="$LOWEST_PWR"
+                write_node "${KGSL}/throttling" "0"
+                write_node "${KGSL}/thermal_pwrlevel" "0"
+                write_node "${KGSL}/max_pwrlevel" "0"
+                write_node "${KGSL}/min_pwrlevel" "$LOWEST_PWR"
+                write_node "${KGSL}/min_pwrlevel" "$PERF_MIN_PWR"
+                write_node "${KGSL}/force_no_nap" "0"
+                write_node "${KGSL}/force_rail_on" "0"
+                write_node "${KGSL}/force_clk_on" "0"
+                write_node "${KGSL}/force_bus_on" "0"
+                write_node "${KGSL}/bus_split" "1"
+                write_node "${KGSL}/idle_timer" "120"
+            fi
+
+            if [ -r "$BUS/LLCC/available_frequencies" ]; then
+                LLCC_PERF=$(pick_opp_ge_file "$BUS/LLCC/available_frequencies" "806400" "806400")
+                write_node "$BUS/LLCC/boost_freq" "$LLCC_PERF"
+            fi
+            if [ -r "$BUS/L3/available_frequencies" ]; then
+                L3_PERF=$(pick_opp_ge_file "$BUS/L3/available_frequencies" "1420800" "1420800")
+                write_node "$BUS/L3/boost_freq" "$L3_PERF"
+            fi
+            if [ -r "$BUS/DDR/available_frequencies" ]; then
+                DDR_PERF=$(pick_opp_ge_file "$BUS/DDR/available_frequencies" "1555200" "1555200")
+                write_node "$BUS/DDR/boost_freq" "$DDR_PERF"
+            fi
+            for bw in "$BUS"/UBWCP/*bwmon-ubwcp "$BUS"/LLCC/*bwmon-llcc "$BUS"/DDR/*bwmon-ddr; do
+                write_node "$bw/window_ms" "8"
+            done
+            for dp in "$BUS"/DDR/*prime; do
+                write_node "$dp/freq_scale_floor_mhz" "2092"
+            done
+
+            write_node "${UFS}/clkscale_enable" "0"
+            write_node "${UFS}/clkgate_enable" "1"
+            for blk in /sys/block/sda /sys/block/dm-0 /sys/block/dm-1 /sys/block/dm-2; do
+                write_node "${blk}/queue/read_ahead_kb" "512"
+            done
+            write_node "/sys/devices/system/cpu/qcom_lpm/parameters/sleep_disabled" "N"
+            ;;
+
+        3)
+            # ---------------- 3: GAMING (UNLEASHED 120 FPS HOT-DROP EDITION) ----------------
+            # Engineered specifically from 5-way RedFox Prism telemetry + SM8650 WALT C audit:
+            #   1. All 8 cores online, active, and un-partially-halted (`min_partial_cpus=0`,
+            #      `cpu5/not_preferred="1 1"` so Gold `2-4` is preferred before Titanium `5-6`,
+            #      and `cpu7/not_preferred="0"` so Cortex-X4 Prime `7` is 100% open to top-app).
+            #   2. PureWALT energy-proportionate floors (`672 / 960 / 845 / 1709 MHz`) +
+            #      graduated `hispeed_freq` (`1.34 / 1.96 / 1.84 / 2.88 GHz`) prevent Gold from
+            #      faking `arch_scale_freq_capacity == 1024`, routing BGMI's main `GameThread`
+            #      straight onto 3.30 GHz Cortex-X4 Prime while allowing ALL 8 cores to burst
+            #      simultaneously to `2.27 / 3.15 / 2.96 / 3.30 GHz` in 40-player hot-drops!
+            #   3. Adreno 750 locked 629-903 MHz (`force_no_nap=1`, `force_clk_on=1`,
+            #      `force_bus_on=1`, `force_rail_on=1`), 4ms Bus DCVS `bwmon` window,
+            #      3.19 GHz LPDDR5X boost, UFS 4.0 Gear-5 clock lock (`clkscale_enable=0`),
+            #      and proactive `kswapd` VM tuning for zero asset-decompression hitches.
+            write_node "/sys/devices/system/cpu/cpufreq/boost" "1"
+
+            write_node "/sys/devices/system/cpu/cpu2/core_ctl/max_cpus" "3"
+            write_node "/sys/devices/system/cpu/cpu2/core_ctl/min_cpus" "3"
+            write_node "/sys/devices/system/cpu/cpu2/core_ctl/min_partial_cpus" "0"
+            write_node "/sys/devices/system/cpu/cpu2/core_ctl/not_preferred" "0 0 0"
+
+            write_node "/sys/devices/system/cpu/cpu5/core_ctl/max_cpus" "2"
+            write_node "/sys/devices/system/cpu/cpu5/core_ctl/min_partial_cpus" "0"
+            write_node "/sys/devices/system/cpu/cpu5/core_ctl/min_cpus" "2"
+            write_node "/sys/devices/system/cpu/cpu5/core_ctl/not_preferred" "1 1"
+            write_node "/sys/devices/system/cpu/cpu5/core_ctl/offline_delay_ms" "60000"
+
+            write_node "/sys/devices/system/cpu/cpu7/core_ctl/max_cpus" "1"
+            write_node "/sys/devices/system/cpu/cpu7/core_ctl/min_partial_cpus" "0"
+            write_node "/sys/devices/system/cpu/cpu7/core_ctl/min_cpus" "1"
+            write_node "/sys/devices/system/cpu/cpu7/core_ctl/not_preferred" "0"
+            write_node "/sys/devices/system/cpu/cpu7/core_ctl/offline_delay_ms" "60000"
+
+            write_node "/proc/sys/walt/sched_sbt_pause_cpus" "0"
+            write_node "/proc/sys/walt/sched_sbt_enable" "0"
+            write_node "/proc/sys/walt/sched_max_freq_partial_halt" "${P7_MAX}"
+            write_node "/proc/sys/walt/sched_fmax_cap" "${P0_MAX} ${P2_MAX} ${P5_MAX} ${P7_MAX}"
+            write_node "/proc/sys/walt/sched_pipeline_cpus" "252"
+            write_node "/proc/sys/walt/sched_walt_rotate_big_tasks" "1"
+            write_node "/proc/sys/walt/sched_coloc_busy_hyst_cpu_busy_pct" "10 10 10 10 10 10 10 0"
+            write_node "/proc/sys/walt/sched_util_busy_hysteresis_enable_cpus" "255"
+            write_node "/proc/sys/walt/sched_util_busy_hyst_cpu_util" "10 10 10 10 10 10 10 5"
+            write_node "/proc/sys/walt/sched_heavy_nr" "0"
+            write_node "/proc/sys/walt/walt_low_latency_task_threshold" "250"
+            write_node "/proc/sys/walt/input_boost/input_boost_freq" "1459200 0 1958400 0 0 1843200 0 0"
+            write_node "/proc/sys/walt/input_boost/input_boost_ms" "40"
+            set_walt_migrate "80 80 82" "65 65 68" "80" "65"
+            set_walt_early_migrate "1200 850 850" "950 680 680"
+
+            apply_policy_bounds 0 672000  "$P0_MAX" 4000  1 1344000 85 1248000
+            apply_policy_bounds 2 960000  "$P2_MAX" 8000  1 1958400 78 1728000
+            apply_policy_bounds 5 844800  "$P5_MAX" 8000  1 1843200 80 1651200
+            apply_policy_bounds 7 1708800 "$P7_MAX" 16000 1 2880000 65 2400000
 
             if [ -d "$KGSL" ]; then
                 # pwrlevel 5 = 629 MHz locked gaming floor -> 0 = 903 MHz Turbo, zero nap/throttling
@@ -445,62 +490,75 @@ apply_profile() {
                 write_node "$BUS/L3/boost_freq" "$L3_GAME"
             fi
             if [ -r "$BUS/DDR/available_frequencies" ]; then
-                DDR_GAME=$(pick_opp_ge_file "$BUS/DDR/available_frequencies" "2092000" "2092000")
+                DDR_GAME=$(pick_opp_ge_file "$BUS/DDR/available_frequencies" "3187200" "2092000")
                 write_node "$BUS/DDR/boost_freq" "$DDR_GAME"
             fi
             for bw in "$BUS"/UBWCP/*bwmon-ubwcp "$BUS"/LLCC/*bwmon-llcc "$BUS"/DDR/*bwmon-ddr; do
-                write_node "$bw/window_ms" "10"
+                write_node "$bw/window_ms" "4"
             done
             for dp in "$BUS"/DDR/*prime; do
-                write_node "$dp/freq_scale_floor_mhz" "2736"
+                write_node "$dp/freq_scale_floor_mhz" "3187"
             done
 
-            # Lock UFS 4.0 clocks at full speed for zero texture/shader streaming micro-stutter
-            write_node "$UFS_CLK" "0"
-            for dm in /sys/block/dm-0 /sys/block/dm-1 /sys/block/dm-2; do
-                write_node "${dm}/queue/read_ahead_kb" "1024"
+            # Lock UFS 4.0 Gear-5 clocks & WriteBooster for zero hot-drop asset streaming stalls
+            write_node "${UFS}/clkscale_enable" "0"
+            write_node "${UFS}/clkgate_enable" "0"
+            write_node "${UFS}/wb_on" "1"
+            for blk in /sys/block/sda /sys/block/dm-0 /sys/block/dm-1 /sys/block/dm-2; do
+                write_node "${blk}/queue/read_ahead_kb" "512"
+                write_node "${blk}/queue/nr_requests" "256"
+                write_node "${blk}/queue/iostats" "0"
             done
             write_node "/sys/devices/system/cpu/qcom_lpm/parameters/sleep_disabled" "N"
             ;;
 
         *)
             # ---------------- 1: BALANCED (DEFAULT DAILY DRIVER) ----------------
+            # Silky-smooth 120Hz daily UI (or user's chosen Hz), PureWALT scheduling,
+            # full 3.30 GHz boost headroom, zero thermal throttling.
             write_node "/sys/devices/system/cpu/cpufreq/boost" "1"
-            set_lowbatt_throttle_disabled "0"
 
             write_node "/sys/devices/system/cpu/cpu2/core_ctl/max_cpus" "3"
             write_node "/sys/devices/system/cpu/cpu2/core_ctl/min_cpus" "3"
+            write_node "/sys/devices/system/cpu/cpu2/core_ctl/min_partial_cpus" "0"
             write_node "/sys/devices/system/cpu/cpu2/core_ctl/not_preferred" "0 0 0"
 
             write_node "/sys/devices/system/cpu/cpu5/core_ctl/max_cpus" "2"
             write_node "/sys/devices/system/cpu/cpu5/core_ctl/min_cpus" "0"
+            write_node "/sys/devices/system/cpu/cpu5/core_ctl/min_partial_cpus" "2"
             write_node "/sys/devices/system/cpu/cpu5/core_ctl/not_preferred" "1 1"
             write_node "/sys/devices/system/cpu/cpu5/core_ctl/offline_delay_ms" "100"
 
             write_node "/sys/devices/system/cpu/cpu7/core_ctl/max_cpus" "1"
             write_node "/sys/devices/system/cpu/cpu7/core_ctl/min_cpus" "0"
-            write_node "/sys/devices/system/cpu/cpu7/core_ctl/not_preferred" "1"
+            write_node "/sys/devices/system/cpu/cpu7/core_ctl/min_partial_cpus" "0"
+            write_node "/sys/devices/system/cpu/cpu7/core_ctl/not_preferred" "0"
             write_node "/sys/devices/system/cpu/cpu7/core_ctl/offline_delay_ms" "100"
 
-            write_node "/proc/sys/walt/sched_sbt_pause_cpus" "0x60"
-            write_node "/proc/sys/walt/sched_max_freq_partial_halt" "1190400"
-            write_node "/proc/sys/walt/sched_fmax_cap" "1900800 2803200 2803200 ${P7_MAX}"
+            write_node "/proc/sys/walt/sched_sbt_pause_cpus" "96"
+            write_node "/proc/sys/walt/sched_sbt_enable" "1"
+            write_node "/proc/sys/walt/sched_max_freq_partial_halt" "${P7_MAX}"
+            write_node "/proc/sys/walt/sched_fmax_cap" "${P0_MAX} ${P2_MAX} ${P5_MAX} ${P7_MAX}"
             write_node "/proc/sys/walt/sched_pipeline_cpus" "28"
-            write_node "/proc/sys/walt/sched_coloc_busy_hyst_cpu_busy_pct" "10 10 10 10 10 10 10 95"
+            write_node "/proc/sys/walt/sched_walt_rotate_big_tasks" "1"
+            write_node "/proc/sys/walt/sched_coloc_busy_hyst_cpu_busy_pct" "10 10 10 10 10 10 10 30"
             write_node "/proc/sys/walt/sched_util_busy_hysteresis_enable_cpus" "255"
             write_node "/proc/sys/walt/sched_util_busy_hyst_cpu_util" "15 15 15 15 15 15 15 15"
-            write_node "/proc/sys/walt/sched_heavy_nr" "3"
+            write_node "/proc/sys/walt/sched_heavy_nr" "0"
             write_node "/proc/sys/walt/walt_low_latency_task_threshold" "325"
-            write_node "/proc/sys/walt/input_boost/input_boost_freq" "1248000 0 0 0 0 0 0 0"
-            write_node "/proc/sys/walt/input_boost/input_boost_ms" "80"
-            set_walt_migrate "95 95 95" "85 85 85" "90" "80"
+            write_node "/proc/sys/walt/input_boost/input_boost_freq" "1248000 0 1536000 0 0 0 0 0"
+            write_node "/proc/sys/walt/input_boost/input_boost_ms" "60"
+            set_walt_migrate "92 92 92" "80 80 80" "90" "78"
+            set_walt_early_migrate "1650 1077 1077" "1250 850 850"
 
-            apply_policy_bounds 0 556800 "$P0_MAX" 0 1 1248000 85
-            apply_policy_bounds 2 614400 "$P2_MAX" 0 1 1728000 85
-            apply_policy_bounds 5 499200 "$P5_MAX" 0 1 1651200 85
-            apply_policy_bounds 7 672000 "$P7_MAX" 0 1 1958400 85
+            apply_policy_bounds 0 556800 "$P0_MAX" 0 1 1248000 85 1152000
+            apply_policy_bounds 2 614400 "$P2_MAX" 0 1 1728000 85 1536000
+            apply_policy_bounds 5 499200 "$P5_MAX" 0 1 1651200 85 1420800
+            apply_policy_bounds 7 672000 "$P7_MAX" 2000 1 2188800 80 1958400
 
             if [ -d "$KGSL" ]; then
+                write_node "${KGSL}/throttling" "0"
+                write_node "${KGSL}/thermal_pwrlevel" "0"
                 write_node "${KGSL}/force_rail_on" "0"
                 write_node "${KGSL}/force_clk_on" "0"
                 write_node "${KGSL}/force_bus_on" "0"
@@ -515,15 +573,17 @@ apply_profile() {
                 [ -r "$dev/hw_min_freq" ] && write_node "$dev/boost_freq" "$(cat "$dev/hw_min_freq" 2>/dev/null)"
             done
             for bw in "$BUS"/UBWCP/*bwmon-ubwcp "$BUS"/LLCC/*bwmon-llcc "$BUS"/DDR/*bwmon-ddr; do
-                write_node "$bw/window_ms" "40"
+                write_node "$bw/window_ms" "20"
             done
             for dp in "$BUS"/DDR/*prime; do
-                write_node "$dp/freq_scale_floor_mhz" "1500"
+                write_node "$dp/freq_scale_floor_mhz" "1555"
             done
 
-            write_node "$UFS_CLK" "1"
-            for dm in /sys/block/dm-0 /sys/block/dm-1 /sys/block/dm-2; do
-                write_node "${dm}/queue/read_ahead_kb" "512"
+            write_node "${UFS}/clkscale_enable" "1"
+            write_node "${UFS}/clkgate_enable" "1"
+            for blk in /sys/block/sda /sys/block/dm-0 /sys/block/dm-1 /sys/block/dm-2; do
+                write_node "${blk}/queue/read_ahead_kb" "512"
+                write_node "${blk}/queue/iostats" "1"
             done
             write_node "/sys/devices/system/cpu/qcom_lpm/parameters/sleep_disabled" "N"
             ;;

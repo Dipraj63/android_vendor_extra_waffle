@@ -3,10 +3,10 @@
 # SPDX-FileCopyrightText: 2026 Custom Waffle Fixes
 # SPDX-License-Identifier: Apache-2.0
 #
-# Post-boot thermal & GPU unthrottler for OnePlus 12 (waffle / SM8650).
+# Post-boot zero-thermal & GPU unthrottler for OnePlus 12 (waffle / SM8650).
 # Executed by `service vendor.waffle-unthrottled` in `u:r:vendor_qti_init_shell:s0`
 # after `init.kernel.post_boot-pineapple_default_2_3_2_1.sh` completes.
-# Dynamic CPU / WALT / core_ctl / GPU / Bus / UFS profile tuning is managed by
+# Dynamic CPU / WALT / core_ctl / GPU / Bus / UFS / VM profile tuning is managed by
 # Fix 04 (`init.waffle.perf.sh`), and display refresh rate / resolution remain
 # 100% controlled by the user in Settings -> Display.
 #
@@ -33,9 +33,7 @@ read_first_int() {
 }
 
 # ---------------------------------------------------------------------------
-# 1. Bring all 8 Snapdragon 8 Gen 3 cores online while preserving WALT
-#    `core_ctl/enable=1` on Gold (cpu5) & Prime (cpu7) so Qualcomm's
-#    `msm_performance.c` `core_ctl_notifier` stays registered & active.
+# 1. Bring all 8 Snapdragon 8 Gen 3 cores online at hotplug layer
 # ---------------------------------------------------------------------------
 for cpu in 0 1 2 3 4 5 6 7; do
     write_node "/sys/devices/system/cpu/cpu${cpu}/online" "1"
@@ -47,8 +45,36 @@ write_node "/sys/devices/system/cpu/cpu5/core_ctl/enable" "1"
 write_node "/sys/devices/system/cpu/cpu7/core_ctl/enable" "1"
 
 # ---------------------------------------------------------------------------
-# 2. Disable Adreno 750 (`kgsl-3d0`) driver-internal thermal throttling
-#    (active min/max pwrlevels & nap policy are managed per-profile by Fix 04)
+# 2. Disable all writable sysfs thermal zones and force all non-DDR cooling
+#    devices to state 0 (keep `ddr*` untouched so LPDDR5X DRAM refresh floor
+#    remains active at high temperature).
+# ---------------------------------------------------------------------------
+for tz in /sys/class/thermal/thermal_zone*; do
+    [ ! -d "$tz" ] && continue
+    tz_type=$(cat "${tz}/type" 2>/dev/null)
+    case "$tz_type" in
+        ddr*)
+            ;;
+        *)
+            write_node "${tz}/mode" "disabled"
+            ;;
+    esac
+done
+
+for cdev in /sys/class/thermal/cooling_device*; do
+    [ ! -r "${cdev}/type" ] && continue
+    cdev_type=$(cat "${cdev}/type" 2>/dev/null)
+    case "$cdev_type" in
+        ddr*)
+            ;;
+        *)
+            write_node "${cdev}/cur_state" "0"
+            ;;
+    esac
+done
+
+# ---------------------------------------------------------------------------
+# 3. Disable Adreno 750 (`kgsl-3d0`) driver-internal thermal throttling
 # ---------------------------------------------------------------------------
 KGSL="/sys/class/kgsl/kgsl-3d0"
 if [ -d "$KGSL" ]; then

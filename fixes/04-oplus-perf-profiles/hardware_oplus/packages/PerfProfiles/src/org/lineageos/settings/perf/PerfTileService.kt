@@ -6,10 +6,14 @@
 package org.lineageos.settings.perf
 
 import android.graphics.drawable.Icon
+import android.os.Handler
+import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
 class PerfTileService : TileService() {
+    private val handler = Handler(Looper.getMainLooper())
+
     override fun onStartListening() {
         super.onStartListening()
         PerfUtils.ensureServiceRunning(this)
@@ -23,6 +27,7 @@ class PerfTileService : TileService() {
         PerfUtils.setGlobalProfile(this, next)
         PerfUtils.applyEffectiveProfile(this, next)
         updateTileState(next)
+        handler.postDelayed({ updateTileState() }, 60L)
     }
 
     private fun updateTileState(overrideMode: Int? = null) {

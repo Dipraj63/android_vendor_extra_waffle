@@ -5,13 +5,12 @@
 # Installed at `/vendor/etc/init/zzz_waffle_unthrottled.rc`.
 # Android `init` (`system/core/init/parser.cpp`) sorts `/vendor/etc/init/*`
 # lexicographically, guaranteeing this file is parsed AFTER
-# `/vendor/etc/init/init_thermal-engine-v2.rc`.
+# `/vendor/etc/init/init_thermal-engine-v2.rc` and `/vendor/etc/init/hw/init.target.rc`.
 #
 
-# Override Qualcomm's userspace thermal-engine-v2 service so neither `class_start main`
-# nor `restart thermal-engine` on `sys.boot_completed=1` throttles CPU clusters at 35C
-# or Adreno 750 GPU clocks at 43C. Hardware silicon safety trips (108-125C TSENS + PMIC)
-# remain active independently inside the kernel device tree (`pineapple-thermal.dtsi`).
+# Permanently disable Qualcomm's userspace thermal-engine-v2 daemon so neither
+# `class_start main` nor `restart thermal-engine` on `sys.boot_completed=1`
+# ever starts or throttles CPU/GPU/display.
 service thermal-engine /vendor/bin/thermal-engine-v2
     override
     class main
@@ -24,9 +23,8 @@ service thermal-engine /vendor/bin/thermal-engine-v2
     disabled
     oneshot
 
-# Runs in `u:r:vendor_qti_init_shell:s0` (identical domain & groups to `kernel-post-boot`)
-# immediately after Qualcomm's `init.kernel.post_boot-pineapple_default_2_3_2_1.sh` sets
-# `vendor.post_boot.parsed=1`.
+# Runs in `u:r:vendor_qti_init_shell:s0` immediately after Qualcomm's
+# `init.kernel.post_boot-pineapple_default_2_3_2_1.sh` sets `vendor.post_boot.parsed=1`.
 service vendor.waffle-unthrottled /vendor/bin/sh /vendor/bin/init.waffle.unthrottled.sh
     class late_start
     user root
@@ -36,8 +34,16 @@ service vendor.waffle-unthrottled /vendor/bin/sh /vendor/bin/init.waffle.unthrot
 
 on property:vendor.post_boot.parsed=1
     stop thermal-engine
+    chown system system /sys/kernel/oplus_display/adfr_config
+    chmod 0664 /sys/kernel/oplus_display/adfr_config
+    chown system system /sys/kernel/oplus_display/min_fps
+    chmod 0664 /sys/kernel/oplus_display/min_fps
     start vendor.waffle-unthrottled
 
 on property:sys.boot_completed=1
     stop thermal-engine
+    chown system system /sys/kernel/oplus_display/adfr_config
+    chmod 0664 /sys/kernel/oplus_display/adfr_config
+    chown system system /sys/kernel/oplus_display/min_fps
+    chmod 0664 /sys/kernel/oplus_display/min_fps
     start vendor.waffle-unthrottled
