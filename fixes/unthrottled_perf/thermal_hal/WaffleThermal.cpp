@@ -260,7 +260,7 @@ Temperature WaffleThermal::buildTemperature(const TrackedSensor& sensor) const {
     // Clamp reported value to nominal cool operating temperature so Android
     // ThermalManagerService, ADPF, GameManagerService, and game engines never
     // trigger userspace FPS/render-scale self-throttling or shutdown.
-    const float capC = (sensor.type == TemperatureType::BATTERY) ? 35.0f : 40.0f;
+    const float capC = (sensor.type == TemperatureType::BATTERY) ? 28.0f : 32.0f;
     const float reportedC = std::min(rawC, capC);
     return Temperature{
             .type = sensor.type,
@@ -486,10 +486,10 @@ ScopedAStatus WaffleThermal::forecastSkinTemperature(int32_t forecastSeconds,
             break;
         }
     }
-    // Clamp forecasted skin temp to <= 40.0C against the 95.0C SEVERE threshold so
+    // Clamp forecasted skin temp to <= 32.0C against the 95.0C SEVERE threshold so
     // ADPF / GameManager always computes abundant thermal headroom (< 0.45) and
     // never downclocks game frame rate or render scale.
-    *_aidl_return = std::min(skinC, 40.0f);
+    *_aidl_return = std::min(skinC, 32.0f);
     return ScopedAStatus::ok();
 }
 
