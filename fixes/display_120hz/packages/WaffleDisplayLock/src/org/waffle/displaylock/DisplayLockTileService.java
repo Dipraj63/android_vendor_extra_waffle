@@ -5,6 +5,7 @@
 
 package org.waffle.displaylock;
 
+import android.provider.Settings;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
 
@@ -34,11 +35,15 @@ public final class DisplayLockTileService extends TileService {
         if (tile == null) {
             return;
         }
-        final boolean locked = DisplayLockController.getInstance().isLockEnabled(this);
+        final DisplayLockController ctrl = DisplayLockController.getInstance();
+        final boolean locked = ctrl.isLockEnabled(this);
+        final int hz = DisplayLockController.snapSupportedHz(
+                Settings.System.getFloat(getContentResolver(),
+                        DisplayLockController.SYSTEM_PEAK_REFRESH_RATE, 120.0f));
         tile.setState(locked ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         tile.setLabel(getString(R.string.qs_tile_label));
-        tile.setSubtitle(getString(
-                locked ? R.string.qs_tile_subtitle_locked : R.string.qs_tile_subtitle_dynamic));
+        // Show the actual locked rate (60/90/120Hz) instead of a generic "Locked".
+        tile.setSubtitle(locked ? (hz + "Hz") : getString(R.string.qs_tile_subtitle_dynamic));
         tile.updateTile();
     }
 }

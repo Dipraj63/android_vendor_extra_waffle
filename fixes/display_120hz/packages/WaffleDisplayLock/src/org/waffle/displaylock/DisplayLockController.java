@@ -124,7 +124,7 @@ public final class DisplayLockController {
         }
     }
 
-    private static int snapSupportedHz(float rawHz) {
+    public static int snapSupportedHz(float rawHz) {
         final int hz = Math.round(rawHz);
         if (hz <= 0) {
             return 120;
@@ -142,16 +142,25 @@ public final class DisplayLockController {
         final ContentResolver cr = context.getContentResolver();
 
         // Strictly honor the user's chosen Peak refresh rate in Settings -> Display
-        // (60Hz, 90Hz, or 120Hz) and chosen resolution (1080p or 1440p) WITHOUT ever
-        // overwriting Settings.System. Even when Android Settings leaves min_refresh_rate
-        // at 60.0 while peak_refresh_rate is 120.0, keep Fixed-TE locked at userPeakHz
-        // whenever the Display Lock Quick Settings tile is active (default ON), so OPlus
-        // LTPO/ADFR never drops VSync mid-game or mid-scroll. Users who want variable
-        // 1-120Hz LTPO can simply toggle the Display Lock QS tile to Dynamic.
+        // (60Hz, 90Hz, or 120Hz) and chosen resolution (1080p or 1440p).
         final float rawPeak = Settings.System.getFloat(cr, SYSTEM_PEAK_REFRESH_RATE, 120.0f);
         final int targetHz = snapSupportedHz(rawPeak);
 
-        // Lock OPlus DDIC Fixed-TE at the user's chosen Hz (60, 90, or 120)
+        // 90Hz has NO Fixed-TE sdc_90 mode on this DDIC, so forcing the SurfaceFlinger
+        // backdoor snaps it to 60/120. Use the standard Android refresh-rate lock
+        // (min == peak == 90) under dynamic LTPO instead -- it actually sticks.
+        if (targetHz == 90) {
+            Settings.System.putFloat(cr, SYSTEM_MIN_REFRESH_RATE, 90.0f);
+            Settings.System.putFloat(cr, SYSTEM_PEAK_REFRESH_RATE, 90.0f);
+            releaseToDynamicLtpo(context);
+            writeSysfsLine(OPLUS_MIN_FPS_NODE, "90");
+            Log.i(TAG, "Applied 90Hz via standard refresh-rate lock (dynamic LTPO)");
+            return;
+        }
+
+        // 60/120: lock OPlus DDIC Fixed-TE for a rock-solid, jitter-free hold so
+        // OPlus LTPO/ADFR never drops VSync mid-game or mid-scroll. Users who want
+        // variable 1-120Hz LTPO can simply toggle the Display Lock QS tile to Dynamic.
         writeSysfsLine(OPLUS_ADFR_NODE, ADFR_DISABLED_FIXED_TE);
         writeSysfsLine(OPLUS_MIN_FPS_NODE, Integer.toString(targetHz));
 

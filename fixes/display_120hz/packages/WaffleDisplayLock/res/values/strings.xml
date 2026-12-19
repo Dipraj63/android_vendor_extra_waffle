@@ -5,7 +5,7 @@
 -->
 <resources>
     <string name="app_name" translatable="false">Waffle 120Hz Display Lock</string>
-    <string name="qs_tile_label" translatable="false">120Hz Lock</string>
+    <string name="qs_tile_label" translatable="false">Refresh Lock</string>
     <string name="qs_tile_subtitle_locked" translatable="false">Locked - 120 Hz</string>
     <string name="qs_tile_subtitle_dynamic" translatable="false">Dynamic - 1-120 Hz</string>
 </resources>
