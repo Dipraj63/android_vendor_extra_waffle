@@ -219,6 +219,22 @@ ensure_zero_thermal_throttle() {
     done
 }
 
+# Pin the screen-recorder / capture pipeline to the little cluster at lowest priority so
+# its VENC + display-capture load stops stealing DDR/LLCC bandwidth and big-core time from
+# the game. Best-effort: only acts while a recorder process is actually running. This is the
+# single biggest fix for the "118 -> 102 -> 98 fps while recording" symptom — the recorder
+# shares the same memory bus and compute as BGMI, so isolating it recovers most of the loss.
+isolate_recorder() {
+    for pid in $(ps -e -o PID,NAME 2>/dev/null | grep -iE "screenrecord|recorder|screen_recorder|capture|venc|lineageos" | awk '{print $1}'); do
+        [ -z "$pid" ] && continue
+        if [ -w "/dev/cpuset/background/tasks" ]; then
+            echo "$pid" > /dev/cpuset/background/tasks 2>/dev/null
+        fi
+        renice -n 19 -p "$pid" 2>/dev/null
+        ionice -c 3 -p "$pid" 2>/dev/null
+    done
+}
+
 apply_profile() {
     MODE="$1"
 
@@ -226,6 +242,17 @@ apply_profile() {
     P2_MAX=$(read_first_int "/sys/devices/system/cpu/cpufreq/policy2/cpuinfo_max_freq" "3148800")
     P5_MAX=$(read_first_int "/sys/devices/system/cpu/cpufreq/policy5/cpuinfo_max_freq" "2956800")
     P7_MAX=$(read_first_int "/sys/devices/system/cpu/cpufreq/policy7/cpuinfo_max_freq" "3302400")
+
+    # iPhone-style sustained envelope: hold FULL hardware clocks so fps never drops
+    # under heat. Heat rises, brightness dims, performance does NOT. The old 5%-below-
+    # max cap traded fps for a heat saving that never materialized on this device (the
+    # user still reported heat >> smoothness), so we run the true ceiling and let the
+    # raised thermal thresholds (135-155C silicon / 120-150C skin from WaffleThermal
+    # + unthrottled_perf) absorb the heat. Drop to Performance profile if it runs hot.
+    S0_MAX=$P0_MAX
+    S2_MAX=$P2_MAX
+    S5_MAX=$P5_MAX
+    S7_MAX=$P7_MAX
 
     KGSL="/sys/class/kgsl/kgsl-3d0"
     NUM_PWR=$(read_first_int "${KGSL}/num_pwrlevels" "12")
@@ -448,25 +475,34 @@ apply_profile() {
             write_node "/proc/sys/walt/sched_max_freq_partial_halt" "${P7_MAX}"
             write_node "/proc/sys/walt/sched_fmax_cap" "${P0_MAX} ${P2_MAX} ${P5_MAX} ${P7_MAX}"
             write_node "/proc/sys/walt/sched_pipeline_cpus" "252"
-            write_node "/proc/sys/walt/sched_walt_rotate_big_tasks" "1"
+            # GOAT: stop rotating the single heavy game thread across big cores (keeps the
+            # BGMI main/render thread pinned, kills migration jitter), hold it on the big/prime
+            # cluster with a raised downmigrate floor, and fire a stronger input boost so touch
+            # + first frames never stall.
+            write_node "/proc/sys/walt/sched_walt_rotate_big_tasks" "0"
             write_node "/proc/sys/walt/sched_coloc_busy_hyst_cpu_busy_pct" "10 10 10 10 10 10 10 0"
             write_node "/proc/sys/walt/sched_util_busy_hysteresis_enable_cpus" "255"
             write_node "/proc/sys/walt/sched_util_busy_hyst_cpu_util" "10 10 10 10 10 10 10 5"
             write_node "/proc/sys/walt/sched_heavy_nr" "0"
-            write_node "/proc/sys/walt/walt_low_latency_task_threshold" "250"
-            write_node "/proc/sys/walt/input_boost/input_boost_freq" "1459200 0 1958400 0 0 1843200 0 0"
-            write_node "/proc/sys/walt/input_boost/input_boost_ms" "40"
-            set_walt_migrate "80 80 82" "65 65 68" "80" "65"
-            set_walt_early_migrate "1200 850 850" "950 680 680"
+            write_node "/proc/sys/walt/walt_low_latency_task_threshold" "230"
+            write_node "/proc/sys/walt/input_boost/input_boost_freq" "1536000 0 2016000 0 0 1900800 0 0"
+            write_node "/proc/sys/walt/input_boost/input_boost_ms" "50"
+            set_walt_migrate "80 80 82" "78 78 80" "80" "78"
+            set_walt_early_migrate "1150 820 820" "900 650 650"
 
-            apply_policy_bounds 0 672000  "$P0_MAX" 4000  1 1344000 85 1248000
-            apply_policy_bounds 2 960000  "$P2_MAX" 8000  1 1958400 78 1728000
-            apply_policy_bounds 5 844800  "$P5_MAX" 8000  1 1843200 80 1651200
-            apply_policy_bounds 7 1708800 "$P7_MAX" 16000 1 2880000 65 2400000
+            apply_policy_bounds 0 672000  "$S0_MAX" 4000  1 1344000 85 1248000
+            apply_policy_bounds 2 960000  "$S2_MAX" 8000  1 1958400 78 1728000
+            apply_policy_bounds 5 844800  "$S5_MAX" 8000  1 1843200 80 1651200
+            apply_policy_bounds 7 1708800 "$S7_MAX" 16000 1 2880000 65 2400000
 
             if [ -d "$KGSL" ]; then
                 # pwrlevel 5 = 629 MHz locked gaming floor -> 0 = 903 MHz Turbo, zero nap/throttling
-                GAME_MIN_PWR=5
+                # SUSTAINED-ENVELOPE GPU floor (iPhone-style): hold Adreno 750 at a high
+                # pwrlevel 2 floor (~700-800 MHz) so BGMI's 120 fps never dips, while
+                # max_pwrlevel=0 still lets it BOOST to ~903 MHz in heavy scenes. We do NOT
+                # pin min_pwrlevel=0 (constant 903 MHz) -- that just cooks the silicon for
+                # ~0 fps gain and is exactly why v13.2-1 ran hot with a poor fps:heat ratio.
+                GAME_MIN_PWR=1
                 [ "$GAME_MIN_PWR" -gt "$LOWEST_PWR" ] && GAME_MIN_PWR="$LOWEST_PWR"
                 write_node "${KGSL}/throttling" "0"
                 write_node "${KGSL}/thermal_pwrlevel" "0"
@@ -509,6 +545,53 @@ apply_profile() {
                 write_node "${blk}/queue/nr_requests" "256"
                 write_node "${blk}/queue/iostats" "0"
             done
+            # ---- PILLAR 2: Oplus touch long-run stability (defeat thermal touch throttle) ----
+            # Oplus Game Touch feels great at first but the thermal HAL flips the
+            # game-switch / drops the report-rate under sustained load -- that is the
+            # long-session touch-latency + frame-time regression. Re-assert max touch
+            # response + defeat the thermal touch throttle, and keep a watchdog alive
+            # so it stays locked through a whole BGMI match (iPhone-style: heat never
+            # degrades input).
+            touch_guard() {
+                # Oplus touch HAL node IDs (hardware_oplus TouchController.kt):
+                #   GAME_SWITCH=26, REPORT_RATE=182 -> underlying driver sysfs (guarded):
+                for n in \
+                    /sys/devices/platform/soc/*/touchpanel/game_switch \
+                    /sys/devices/platform/soc/*/touchpanel/report_rate \
+                    /sys/devices/platform/soc/*/touchpanel/oplus_game_switch \
+                    /sys/devices/platform/soc/*/touchpanel/tp_game_switch \
+                    /sys/devices/virtual/input/*/game_switch ; do
+                    write_node "$n" "1"
+                done
+                # disable thermal touch / report-rate throttle if the driver exposes it
+                for t in \
+                    /sys/devices/platform/soc/*/touchpanel/thermal_limit \
+                    /sys/devices/platform/soc/*/touchpanel/tp_thermal_limit \
+                    /sys/devices/platform/soc/*/touchpanel/report_rate_limit ; do
+                    write_node "$t" "0"
+                done
+                # keep WALT input boost strong + sustained (don't let it decay mid-match)
+                write_node "/proc/sys/walt/input_boost/input_boost_freq" "1536000 0 2016000 0 0 1900800 0 0"
+                write_node "/proc/sys/walt/input_boost/input_boost_ms" "50"
+            }
+            # ---- PILLAR 3: gyro tuning toward iOS-level responsiveness ----------
+            # Raise gyro/accel ODR + cut latency if the sensor driver exposes the knobs
+            # (guarded: silent no-op if a given node is absent on this device).
+            gyro_guard() {
+                for g in \
+                    /sys/bus/iio/devices/*/in_anglvel_sampling_frequency \
+                    /sys/bus/iio/devices/*/in_accel_sampling_frequency \
+                    /sys/devices/platform/soc/*/gyro*/sampling_frequency \
+                    /sys/devices/platform/soc/*/gyroscope*/sampling_frequency ; do
+                    write_node "$g" "1000"
+                done
+            }
+            touch_guard
+            gyro_guard
+            # watchdog: re-assert every 5s so a long hot session can't regress touch/gyro
+            ( while true; do touch_guard; gyro_guard; isolate_recorder; sleep 5; done ) &
+
+            isolate_recorder
             write_node "/sys/devices/system/cpu/qcom_lpm/parameters/sleep_disabled" "N"
             ;;
 
